@@ -21,9 +21,38 @@ BLK = 0x200          # blokgrootte (descriptor +0x18)
 # recordgroottes uit de lijst (id, grootte) in blok 0; descriptor + 0x1e + 2*id
 SZ = dict(hdr=0x74, p012=0x0a, p3=4, p4=0x20, p4x=0x1a, p5=8, p6=0x10, p7=6,
           p9=8, p10=8, p11=6, p12=6, p13=8, p14=4)
-# vaste tekentabellen van de tekstdecoder (db_pub, gp-0x7f18 .. gp-0x7eef)
-# (firmwarebytes: niet in de repo; sinds de volgende commit gelezen uit de lokale db_pub)
-T1 = T2 = T3 = T7 = None
+# Vaste tekentabellen van de tekstdecoder (42 bytes in db_pub, gp-0x7f18 .. gp-0x7eef):
+# 2 tekens (1-bit index), 4 (2 bits), 8 (3 bits) en 28 (7-bit codes < 0x1c).
+# Dit zijn firmwarebytes: ze staan NIET in de repo, maar worden uit de lokale module
+# gelezen. Pad: omgevingsvariabele MK4_DB_PUB, anders DB_PUB hieronder.
+DB_PUB = os.path.join(os.path.dirname(__file__), "..", "work", "fw", "rr", "0101_BMWC01S", "bsw2", "db_pub")
+_TAB = None
+
+
+def tables():
+    """(T1, T2, T3, T7) uit de lokale db_pub-module. De tabel ligt direct (0x30 bytes)
+    vóór de maskertabel van de bitlezer (32-bit woorden (1<<n)-1 voor n = 0..16)."""
+    global _TAB
+    if _TAB is None:
+        path = os.environ.get("MK4_DB_PUB", DB_PUB)
+        try:
+            d = open(path, "rb").read()
+        except OSError as e:
+            sys.exit(f"dec01: kan de firmwaremodule db_pub niet lezen ({path}: {e.strerror}).\n"
+                     "De tekentabellen voor 0x01-strings komen uit die module en staan niet in git.\n"
+                     "Splits V_2/RR uit NAV_SW(v32).iso naar work/fw/rr/ (zie README.md) of zet "
+                     "MK4_DB_PUB op het pad van db_pub.")
+        mask = b"".join(struct.pack(">I", (1 << n) - 1) for n in range(17))
+        i = d.find(mask)
+        while i >= 0x30:
+            t = d[i - 0x30:i - 0x30 + 42]
+            if t[5] == 0 and not any(d[i - 6:i]):          # "...\0" in T2, nulvulling erna
+                _TAB = (t[0:2], t[2:6], t[6:14], t[14:42])
+                break
+            i = d.find(mask, i + 1)
+        if _TAB is None:
+            sys.exit(f"dec01: tekentabellen niet gevonden in {path} (verkeerde module of versie?)")
+    return _TAB
 
 
 def bits(n):
@@ -255,6 +284,7 @@ def strings(out, r, W):
     s, e = r(W), r(W)
     if not s and not e:
         return
+    T1, T2, T3, T7 = tables()
     dic = []
     for _ in range(6):
         n = r(5)
