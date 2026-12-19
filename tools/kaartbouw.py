@@ -576,6 +576,15 @@ def run(a):
             overgeslagen_componenten=len(P.overgeslagen), db1_groei_bytes=P.iso["groei_bytes"],
             volume_sectoren=P.iso["volume_nieuw"], past_dvd5=P.iso["past_dvd5"]),
             tegels=list(P.tegels.values()), namen=P.namen, overgeslagen=P.overgeslagen, inpakken=P.inpakken)
+        if job.map:
+            import kaartdiff
+            try:
+                dd = kaartdiff.uit_plan(P, os.path.join(job.map, "diff.json"))
+                extra["diff"] = dict(tegels=[dict((k, v) for k, v in t.items() if k != "features") for t in dd["tegels"]],
+                                     paginas=dd["paginas"], verhuisd=dd["verhuisd"])
+                job.log("diff vóór/na geschreven (diff.json)")
+            except Exception as ex:                       # diff is hulpmiddel: nooit de bouw laten mislukken
+                job.log(f"diff niet gemaakt: {type(ex).__name__}: {ex}", "waarschuwing")
         if a.cmd == "dryrun":
             return rapport(job, kop, "OK", extra=extra)
         schrijven_en_controleren(P, kop["uitvoer"], job, jobs=a.jobs)

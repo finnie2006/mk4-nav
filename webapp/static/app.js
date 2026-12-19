@@ -82,6 +82,7 @@ function initKaart() {
   }).addTo(S.kaart);
   S.tegelLaag = L.layerGroup().addTo(S.kaart);
   S.resLaag = L.layerGroup().addTo(S.kaart);
+  S.diffLaag = L.layerGroup().addTo(S.kaart);
   S.kaart.on("moveend", laadTegels);
   tekenen();
 }
@@ -330,7 +331,31 @@ function toonRapport(r, job, soort) {
     for (const o of r.overgeslagen) h += `<tr><td>${esc(o.component)}</td><td>${esc(o.klasse)}</td><td class="getal">${esc(Math.round(o.lengte))} m</td><td>${esc((o.namen || []).filter(Boolean).join(", "))}</td><td>${esc(o.reden)}</td></tr>`;
     h += `</table></details>`;
   }
+  if (r.diff) {
+    h += `<h3>Diff vóór/na <span class="klein">(ontwikkeling)</span></h3>`;
+    for (const t of r.diff.tegels) {
+      const tel = Object.entries(t.tellingen || {}).map(([k, v]) => `${v} ${k}`).join(", ");
+      const sec = Object.entries(t.secties || {}).filter(([, v]) => v.voor !== v.na).map(([k, v]) => `${k} ${v.voor} → ${v.na}`).join(" · ");
+      h += `<p><code>${esc(t.tegel)}</code>${t.nieuw_blok ? " → <code>" + esc(t.nieuw_blok) + "</code>" : ""}: ${esc(tel)};
+        uitgepakt ${esc(t.bytes_uitgepakt.voor)} → ${esc(t.bytes_uitgepakt.na)} B<br><span class="klein">${esc(sec)}</span>
+        ${t.namen_nieuw?.length ? "<br><span class='klein'>nieuwe namen: " + esc(t.namen_nieuw.join(", ")) + "</span>" : ""}</p>`;
+    }
+    h += `<p><button id="diffkaart">Diff op de kaart tonen</button>
+      <label class="vink inline"><input type="checkbox" id="diffzelfde"> ook ongewijzigde segmenten</label>
+      · <a href="/api/jobs/${esc(job)}/diff.json" download="diff_${esc(job)}.json">diff.json</a></p>`;
+    const pg = r.diff.paginas || [];
+    const groep = {};
+    for (const p of pg) { const k = `${p.type} ${p.soort}: ${p.reden.startsWith("naam") ? "nieuwe naam" : p.reden}`; groep[k] = (groep[k] || 0) + 1; }
+    h += `<details><summary>${pg.length} gewijzigde pagina's: ${esc(Object.entries(groep).map(([k, v]) => v + "× " + k).join("; "))}</summary>
+      <table><tr><th>Blok</th><th>Type</th><th>Compressie</th><th>Blokken</th><th>Uitgepakt</th><th>Bytes anders</th><th>Eerste verschil</th><th>Reden</th></tr>`;
+    for (const p of pg) h += `<tr><td><code>${esc(p.blok)}</code></td><td>${esc(p.type)} ${esc(p.soort)}</td><td>${esc(p.compressie.voor)} → ${esc(p.compressie.na)}</td>
+      <td class="getal">${esc(p.blokken)}</td><td class="getal">${esc(p.uitgepakt.voor)} → ${esc(p.uitgepakt.na)}</td><td class="getal">${esc(p.bytes_anders)}</td>
+      <td><code>${esc(p.eerste_verschil ?? "")}</code></td><td>${esc(p.reden)}</td></tr>`;
+    h += `</table></details>`;
+    if (r.diff.verhuisd?.length) h += `<p class="klein">Verhuisd: ${esc(r.diff.verhuisd.map((v) => `${v.van} → ${v.naar} (${v.type}, ${v.blokken} blokken)`).join("; "))}</p>`;
+  }
   $("#rapport").innerHTML = h; $("#rapport").className = "";
+  if (r.diff) $("#diffkaart").addEventListener("click", () => toonDiff(job, $("#diffzelfde").checked));
   // tegels op de kaart kleuren
   if (S.kaart && r.tegels) {
     S.resLaag.clearLayers();
@@ -341,6 +366,40 @@ function toonRapport(r, job, soort) {
       L.rectangle([[so, w], [n, e]], { color: kleur, weight: 2, fillOpacity: 0.08 }).bindTooltip(`${t.blok}: ${t.status}${t.verhuizen ? " (verhuizen)" : ""}`).addTo(S.resLaag);
     }
   }
+}
+
+// ------------------------------------------------------------------ diff op de kaart
+const DIFFKLEUR = { nieuw: "#1b7f3b", weg: "#b00020", gewijzigd: "#d97706", zelfde: "#8a94a3" };
+async function toonDiff(job, metZelfde) {
+  let d;
+  try { d = await (await fetch(`/api/jobs/${encodeURIComponent(job)}/diff.json`)).json(); }
+  catch (e) { alert("diff.json niet te laden: " + e.message); return; }
+  toon("selectie");
+  S.diffLaag.clearLayers();
+  const feats = d.tegels.flatMap((t) => t.features).filter((f) => metZelfde || f.properties.status !== "zelfde");
+  const laag = L.geoJSON({ type: "FeatureCollection", features: feats }, {
+    style: (f) => ({ color: DIFFKLEUR[f.properties.status], weight: f.properties.status === "zelfde" ? 2 : 5,
+                     opacity: f.properties.status === "zelfde" ? 0.6 : 0.9, dashArray: f.properties.status === "weg" ? "6 4" : null }),
+    onEachFeature: (f, l) => {
+      const p = f.properties;
+      l.bindTooltip(`<b>${esc(p.status)}</b> ${esc(p.naam || "(naamloos)")}<br>tegel ${esc(p.tegel)} S4 ${esc(p.off)}${p.was_off && p.was_off !== p.off ? " (was " + esc(p.was_off) + ")" : ""}
+        <br>klasse ${esc(p.klasse)}, ${esc(p.lengte_m)} m${p.was ? "<br>was: klasse " + esc(p.was.klasse) + ", " + esc(p.was.naam || "-") : ""}`, { sticky: true });
+    },
+  }).addTo(S.diffLaag);
+  if (!S.diffLegenda) {
+    S.diffLegenda = L.control({ position: "bottomleft" });
+    S.diffLegenda.onAdd = () => {
+      const div = L.DomUtil.create("div", "legenda");
+      div.innerHTML = Object.entries(DIFFKLEUR).map(([k, c]) => `<span><i style="background:${c}"></i>${k}</span>`).join("") +
+        `<button title="diff verbergen">×</button>`;
+      div.querySelector("button").addEventListener("click", () => { S.diffLaag.clearLayers(); S.diffLegenda.remove(); S.diffLegenda = null; });
+      return div;
+    };
+    S.diffLegenda.addTo(S.kaart);
+  }
+  const kern = L.geoJSON({ type: "FeatureCollection", features: feats.filter((f) => f.properties.status !== "zelfde") });
+  const b = kern.getLayers().length ? kern.getBounds() : laag.getBounds();
+  if (b.isValid()) S.kaart.fitBounds(b.pad(0.3));
 }
 
 // ------------------------------------------------------------------ start

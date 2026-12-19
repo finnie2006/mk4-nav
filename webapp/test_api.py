@@ -109,6 +109,12 @@ def main():
     st, n = wacht(r["id"])
     t = [x["blok"] for x in st["rapport"].get("tegels", [])]
     check("dry-run met alleen tegel-ID 582fe9", st["status"] == "OK" and t == ["0x582fe9"], str(t))
+    dt = (st["rapport"].get("diff") or {}).get("tegels", [])
+    check("diff in rapport (nieuwe segmenten)", dt and dt[0]["tellingen"].get("nieuw", 0) > 0, str(dt and dt[0]["tellingen"]))
+    with urllib.request.urlopen(f"{BASIS}/api/jobs/{r['id']}/diff.json") as f:
+        dj = json.load(f)
+    check("diff.json met GeoJSON-features", any(x["properties"]["status"] == "nieuw" for x in dj["tegels"][0]["features"]),
+          f"{len(dj['tegels'][0]['features'])} features, {len(dj['paginas'])} pagina's")
     # pbf-bron die niet bestaat -> nette STOP via validatie
     c, r = req("/api/jobs", dict(GROESBEEK, soort="dryrun", osm="work/osm/niet.osm.pbf"))
     check("ontbrekend OSM-bestand geweigerd", c == 400, r.get("fout"))

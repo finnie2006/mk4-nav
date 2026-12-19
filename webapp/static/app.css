@@ -65,3 +65,7 @@ th { color: var(--zacht); font-weight: 600; }
 .kaartje span { font-size: .78rem; color: var(--zacht); }
 .status { font-weight: 700; } .status.OK { color: var(--ok); } .status.STOP { color: var(--stop); } .status.FOUT { color: var(--fout); }
 code { background: var(--vlak); padding: 0 .25rem; border-radius: 3px; }
+label.vink.inline { display: inline-flex; margin: 0 .5rem; }
+.legenda { background: var(--wit); border: 1px solid var(--lijn); border-radius: 6px; padding: .3rem .5rem; font-size: .8rem; display: flex; gap: .6rem; align-items: center; }
+.legenda i { display: inline-block; width: 1.2rem; height: .3rem; margin-right: .3rem; vertical-align: middle; border-radius: 2px; }
+.legenda button { padding: 0 .4rem; line-height: 1.2; }

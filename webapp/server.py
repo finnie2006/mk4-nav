@@ -266,11 +266,11 @@ class H(BaseHTTPRequestHandler):
                         st.pop("rapport", None)
                         lijst.append(st)
                 return self._json(lijst)
-            m = re.fullmatch(r"/api/jobs/([0-9A-Za-z-]+)(/rapport\.html)?", u.path)
+            m = re.fullmatch(r"/api/jobs/([0-9A-Za-z-]+)(/rapport\.html|/diff\.json)?", u.path)
             if m:
                 jid = m.group(1)
                 if m.group(2):
-                    return self._bestand(os.path.join(JOBS, jid, "rapport.html"))
+                    return self._bestand(os.path.join(JOBS, jid, m.group(2).lstrip("/")))
                 st = job_status(jid)
                 if not st:
                     return self._json(dict(fout="onbekende job"), 404)
