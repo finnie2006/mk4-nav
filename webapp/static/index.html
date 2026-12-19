@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MK4-kaartbouw</title>
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <h1>MK4-kaartbouw</h1>
+  <nav>
+    <button data-scherm="inladen" class="actief">1. Inladen &amp; voorcheck</button>
+    <button data-scherm="selectie">2. Selectie</button>
+    <button data-scherm="bouwen">3. Dry-run &amp; bouwen</button>
+  </nav>
+  <span id="jobstatus" class="pil">geen job</span>
+</header>
+
+<main>
+<!-- ============================================================ 1 -->
+<section id="inladen" class="scherm actief">
+  <div class="kolom">
+    <h2>Bron-image</h2>
+    <p class="uitleg">Een lokaal pad naar het MK4-kaartimage (.iso/.bin, MODE1/2048). Het bestand wordt alleen gelezen;
+      er komt altijd een nieuw image in <code>work/out/</code>. Er wordt niets geüpload.</p>
+    <label>Pad
+      <input id="src" list="images" placeholder="work/img/origineel.iso" spellcheck="false">
+      <datalist id="images"></datalist>
+    </label>
+    <div id="srcinfo" class="info"></div>
+    <label>Firmware / emulatorprofiel (optioneel)
+      <input id="firmware" placeholder="work/fw/NAV_SW(v32).iso" spellcheck="false">
+    </label>
+    <div id="fwinfo" class="info"></div>
+    <button id="voorcheck" class="hoofd">Voorcheck starten</button>
+    <p class="uitleg">De voorcheck controleert ISO, database en ruimte (DVD5/DVD9) en bouwt zo nodig de pointerscan
+      (eenmalig ~3 minuten per image).</p>
+  </div>
+  <div class="kolom">
+    <h2>Resultaat voorcheck</h2>
+    <div id="vcresultaat" class="leeg">Nog geen voorcheck.</div>
+  </div>
+</section>
+
+<!-- ============================================================ 2 -->
+<section id="selectie" class="scherm">
+  <div id="kaart"></div>
+  <aside>
+    <h2>Gebied</h2>
+    <div class="rij">
+      <input id="zoek" placeholder="plaats zoeken, bijv. Groesbeek">
+      <button id="zoekknop">Zoek</button>
+    </div>
+    <p class="uitleg klein">Zoeken gaat via Nominatim (OpenStreetMap): alleen de zoekterm gaat naar buiten.</p>
+    <div id="zoekresultaten"></div>
+    <div class="rij">
+      <button id="tekenrect">Rechthoek tekenen</button>
+      <button id="tekenpoly">Vlak tekenen</button>
+      <button id="wis">Wissen</button>
+    </div>
+    <p class="uitleg klein" id="tekenuitleg">Rechthoek: klik en sleep. Vlak: klik punten, dubbelklik om te sluiten.</p>
+    <label>Of tegel-ID's (hex, komma)
+      <input id="tegelids" placeholder="582fe9, 583015" spellcheck="false">
+    </label>
+    <label class="vink"><input type="checkbox" id="toontegels"> Wegtegels tonen (vanaf zoom 13)</label>
+    <div id="gebiedinfo" class="info"></div>
+    <label>Gebiedsnaam (voor caches en rapport)
+      <input id="naam" value="groesbeek" spellcheck="false">
+    </label>
+
+    <h2>OSM-bron</h2>
+    <label class="vink"><input type="radio" name="osm" value="overpass" checked> Ophalen via Overpass (gecachet)</label>
+    <label class="vink"><input type="radio" name="osm" value="bestand"> Lokaal bestand (.osm, .osm.pbf of Overpass-.json)</label>
+    <input id="osmpad" list="osmlijst" placeholder="work/osm/gebied.osm.pbf" spellcheck="false" disabled>
+    <datalist id="osmlijst"></datalist>
+
+    <h2>Lagen</h2>
+    <label class="vink"><input type="checkbox" id="laag-wegen" checked disabled> Wegennet (0x00 + verwijzingen)</label>
+    <label class="vink"><input type="checkbox" id="laag-namen" checked> Zoekindex (0x0E/0x0F): nieuwe straatnamen vindbaar</label>
+    <label class="vink uit" title="nog niet ondersteund"><input type="checkbox" disabled> Huisnummers (0x04): nog niet ondersteund</label>
+    <label class="vink"><input type="checkbox" id="service"> Ook componenten met alleen service-wegen</label>
+    <p class="uitleg klein">Ondersteund: klasse A (aanbouw aan één knoop), B (tussen bestaande knopen), D (los).
+      <span class="uit">Klasse C (segment splitsen) en E (over een tegelgrens): nog niet ondersteund, worden overgeslagen.</span></p>
+    <label>Alleen deze componenten (optioneel, nummers)
+      <input id="comp" placeholder="bijv. 42,61" spellcheck="false">
+    </label>
+    <button class="hoofd" id="naardryrun">Verder naar dry-run →</button>
+  </aside>
+</section>
+
+<!-- ============================================================ 3 -->
+<section id="bouwen" class="scherm">
+  <div class="kolom">
+    <h2>Dry-run</h2>
+    <div id="samenvattinggebied" class="info"></div>
+    <button id="dryrun" class="hoofd">Dry-run starten</button>
+    <h2>Bouwen</h2>
+    <label>Naam van het nieuwe image (in work/out/)
+      <input id="out" placeholder="groesbeek_2026" spellcheck="false">
+    </label>
+    <button id="bouw" class="hoofd" disabled title="eerst een geslaagde dry-run met dezelfde instellingen">Bouwen</button>
+    <button id="stop" class="gevaar" disabled>Job stoppen</button>
+    <h2>Stappen</h2>
+    <ol id="stappen" class="stappen"></ol>
+    <div id="uitkomst"></div>
+  </div>
+  <div class="kolom breed">
+    <h2>Rapport</h2>
+    <div id="rapport" class="leeg">Nog geen dry-run.</div>
+    <h2>Logboek <small id="logteller"></small></h2>
+    <div id="log" class="log"></div>
+  </div>
+</section>
+</main>
+
+<script src="leaflet/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

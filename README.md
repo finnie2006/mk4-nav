@@ -4,6 +4,8 @@ Onderzoek naar het kaartformaat van de BMW MK4-navigatie (dvd, CARiN-formaat, HI
 
 De volledige formaatbeschrijving staat in [notes/FORMAT.md](notes/FORMAT.md), met bewezen feiten en vermoedens apart.
 
+**Kaart bijwerken met OSM:** zie [webapp/README.md](webapp/README.md): een lokale webinterface (`python3 webapp/server.py`) en de pipeline `tools/kaartbouw.py`.
+
 ## Status
 
 **Bewezen**

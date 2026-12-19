@@ -675,6 +675,26 @@ Am Kellerkopf (Wetzlar-west, tegel `0x599d56`) eindigt bij HERE (Q4 2017) doodlo
   - het console-log toont geen fouten of paniek, en alle DB-processen leven.
 - **Controleproef I0** (`test_i0_oudgewist.bin`, de oude pagina `0x582fe9` op nul gezet): de kaart wordt volledig getekend, dus de firmware leest de tegel van de nieuwe plek. De route is in I0 niet opnieuw doorlopen.
 
+### Verwijzers naar wegtegels: aanvullingen (2026-12-20)
+- **0x0c (stad) verwijst naar segmenten (bewezen in de data):** 53.279 van de 53.333 tegelpointers in 150 willekeurige 0x0c-pagina's worden gevolgd door een geldige S4-offset van die tegel (u16 op +4); de rest is toeval. `xref0` (type 0x0c, veld "stad"), `tile0ins.extern` (S4 omzetten) en `osminject.post_check` nemen 0x0c nu mee, en `verplaats` heeft 0x0c op de witte lijst.
+  - **Gevolg voor oudere tests:** Test E/G herbouwden tegel `0x599d7e` zonder de 9 0x0c-verwijzingen om te zetten. Die bleven dus op oude S4-offsets staan. In de emulator viel dat niet op, maar het was niet correct. De Wetzlar-bouw via `kaartbouw` zet ze om (`0x0c_zelfde_straat: 9`). Test H/I (`0x582fe9`) hebben geen 0x0c-verwijzingen.
+- **0x10, vlag 2:** naast 0 en 1 komt ook vlag 2 voor (1.900 van 25.163 records in 60 pagina's), altijd met een geldige S4-offset. De witte lijst staat nu 0/1/2 toe.
+- **0x19 = verbindingsnet tussen tegels (vermoed):** alle 282 pagina's zijn zlib. 82.965 van de 83.011 tegelpointers staan 4-uitgelijnd met u16 `0x0001` op +14, meestal naast pointers naar andere 0x19-pagina's. De u16 op +12 (bijv. `0x34b0`) valt niet op een recordgrens van een tegeltabel. Daarom vermoed: geen tegel-offsets. `kaartbouw` staat tegels met 0x19-verwijzers toe, met een waarschuwing. `verplaats` herschrijft de pointer alleen bij dit recordpatroon.
+- **Nog onbekend (harde stop):** 0x15 (gezien bij `0x582f72`) en TMC-records (0x17) met de indeling x, y, 0, pointer en een punt buiten de tegel (bij `0x582fac`).
+- **Toevallige treffers:** bij 365.000 pagina's komt een 4-byte pointerwaarde ook toevallig voor in bitstromen of tekst. Een vondst op een **oneven** offset kan geen MIPS-pointerveld zijn: `verplaats` deelt die in als "toeval", herschrijft hem niet en telt hem apart. De nacontroles staan de oude pointer alleen op precies die offsets toe. Even, onbekende vondsten blijven een harde stop.
+
+### Meerdere verhuizingen in één run (`verplaats`/`kaartbouw`, 2026-12-20, bewezen op schijf)
+- `Verhuizing` werkt met een overlay: pagina's die al in het geheugen gewijzigd zijn (herbouwde tegel, 0x0e na `extern`/`namen0e`) gelden als uitgangspunt. Na elke verhuizing worden de index en de DB_1-lengte (`vrij`) bijgewerkt.
+- Een verwijzer die in dezelfde run al verhuisd is, wordt op zijn nieuwe plek bijgewerkt. Zijn eerdere in-place versie vervalt, want de oude plek blijft ongewijzigd en is dood.
+- **Proef** `0x582fe9` + `0x582f72` (buren) op image H, geschreven:
+  - op schijf 508/508 + 7 eigen en 157/157 + 1 eigen;
+  - 0 onverwachte verschillen;
+  - de index telt +2 pagina's.
+  - De oude pagina's verwijzen nog naar elkaar, maar niets verwijst meer naar hen (gecontroleerd op hun eigen pointer).
+- `walk.verhuiskaart(image)`: een nieuwe type-0-pagina achter het oude eind hoort bij de originele tegel met dezelfde bbox (kop +0x44). Zo werken `osmgap` en `kaartbouw` ook op een image met eerder verhuisde tegels (image I: `0x582fe9 -> 0x6e2917`, en het gat #42 is weg).
+- **Namenlaag en verwijzingsoffsets:** het invoegen van T2-records in een 0x0E-pagina verschuift de offsets van de bestaande T2-verwijzingen. `kaartbouw.verschuif_hits` lijnt de oude en nieuwe T2-lijst uit, en de nacontrole leest daarna de juiste velden.
+- **Keuze van de stadslijst:** een stadslijst kan over meerdere 0x0E-pagina's verdeeld zijn; Wetzlar staat in `0x6233d` (a–g) en `0x6235f` (h–w). Een pagina kan ook lijsten van meerdere plaatsen bevatten. `namen0e.kies_pagina` kiest daarom het **blad** met de meeste rijen naar de tegel. Voor `galgenbergring` is dat `0x6233d`, zoals in Test G; daar wordt ingevoegd op T0[1451].
+
 ## Vergelijking met OpenCarin (2026-12-19)
 
 [fdemusso/OpenCarin](https://github.com/fdemusso/OpenCarin) (MIT) is een groot Engelstalig/Italiaans project voor hetzelfde CARiN-formaat (MK3/MK4, Renault CNI1, VDO). Het is gekloond in `work/opencarin` (commit `5509b30`, buiten git). Let op: die repo bevat zelf firmwarebinaries (`firmware_extracted/`, `*.asm`) en een hardcoded tekentabel (`CHARMAP` in `carin/parser/cf1/constants.py`). Daarom nemen we er **geen bestanden of blobs** uit over. Hun "DVD 21734" is onze schijf (`11-writer-design.md` noemt `High_2019_WE_SC_SL.bin`; de aantallen per type zijn gelijk).

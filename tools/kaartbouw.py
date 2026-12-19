@@ -280,6 +280,8 @@ def plannen(src, d, W, naam, job, lagen=("wegen", "namen"), comps=None, tegels=N
         rec = dict(blok=f"{blk:#x}", componenten=cl)
         P.tegels[blk] = rec
         t = T.tile_of(c, idx, blk)
+        x0, y0, x1, y1 = struct.unpack_from(">iiii", t.u, 0x44)
+        rec["bbox"] = [x0 * 180e-9 - 30, y0 * 180e-9, x1 * 180e-9 - 30, y1 * 180e-9]
         ptr = Lm.own_ptr(idx, blk)
         lay = Lm.Lay(bytes(t.u), ptr)
         st, e0 = lay.check()
