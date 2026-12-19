@@ -139,6 +139,36 @@ def stats(idx, secs, gaps):
         print("\neerste gaten:", [(hex(s), n) for s, n in gaps[:20]])
 
 
+def verhuiskaart(src):
+    """{oud blok: nieuw blok} voor wegtegels (type 0) die in dit image achter het oude eind van DB_1 staan.
+
+    Een nieuwe tegel hoort bij de originele tegel (work/tiles0.pkl) met precies dezelfde bbox (kop +0x44).
+    Bij meerdere nieuwe pagina's voor dezelfde tegel telt de laatste. Geen of meer dan één originele
+    tegel met die bbox: ValueError (dan is niet zeker welke tegel vervangen is)."""
+    import pickle, zlib
+    idx = index_voor(src)
+    orig = load()
+    eind = orig[-1][0] + orig[-1][3]
+    nieuw = [r for r in idx if r[0] >= eind and r[1] == 0]
+    if not nieuw:
+        return {}
+    T = pickle.load(open(os.path.join(HERE, "..", "work", "tiles0.pkl"), "rb"))
+    per_bbox = collections.defaultdict(list)
+    for t in T:
+        per_bbox[t[3:7]].append(t[0])
+    c = CPR(src)
+    kaart = {}
+    for b, ty, comp, n in nieuw:
+        raw = c.read(b * BLK, n * BLK)
+        u = raw[:8] + zlib.decompressobj().decompress(raw[8:], 0x60) if comp >> 8 == 2 else raw
+        bb = struct.unpack_from(">iiii", u, 0x44)
+        kand = per_bbox.get(bb, [])
+        if len(kand) != 1:
+            raise ValueError(f"nieuwe tegel {b:#x}: {len(kand)} originele tegels met dezelfde bbox")
+        kaart[kand[0]] = b
+    return kaart
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", default=cpr.IMG)

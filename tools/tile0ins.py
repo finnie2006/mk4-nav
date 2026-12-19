@@ -359,7 +359,7 @@ class Staat:
 
 
 def extern(staat, blk, info, hits):
-    """Werk 0x04, 0x0e, 0x10, 0x17, P6-twins en S10/S13 van buren bij voor de herbouwde tegel blk."""
+    """Werk 0x04, 0x0c, 0x0e, 0x10, 0x17, P6-twins en S10/S13 van buren bij voor de herbouwde tegel blk."""
     t, m = staat.maps[blk]
     t2 = T.Tile(bytes(staat.pages[blk]["u"]))
     verslag = collections.Counter()
@@ -385,7 +385,9 @@ def extern(staat, blk, info, hits):
             struct.pack_into(">H", new, 0x0a, t2.n4)
             pg["u"], pg["gewijzigd"] = new, True
             verslag["0x04_records"] += len(info["s4_nieuw"])
-        elif x["type"] in (0x0e, 0x10) and "s4" in x:
+        elif x["type"] in (0x0c, 0x0e, 0x10) and "s4" in x:
+            if x["type"] == 0x0c and not x.get("ok"):
+                raise Fout(f"0x0c {b:#x}+{x['off']:#x}: pointer zonder geldige S4-offset; niet ondersteund")
             if b in staat.maps:
                 raise Fout(f"{x['type']:#x}-verwijzing in herbouwde tegel {b:#x}?")
             nv = m(4, x["s4"])
@@ -426,11 +428,12 @@ def extern(staat, blk, info, hits):
     return verslag
 
 
-def afronden(staat):
-    """Pak alle gewijzigde pagina's in. Geeft (zlib: {b: uitgepakt}, rauw: {b: bytes}, verslag)."""
+def afronden(staat, overslaan=()):
+    """Pak alle gewijzigde pagina's in (behalve `overslaan`, bijv. pagina's die verhuizen of die door
+    verplaats al ingepakt zijn). Geeft (te pakken: {b: uitgepakt}, rauw: {b: bytes}, verslag)."""
     nieuw, rauw, verslag = {}, {}, collections.Counter()
     for b, pg in staat.pages.items():
-        if not pg["gewijzigd"]:
+        if not pg["gewijzigd"] or b in overslaan:
             continue
         uu = pg["u"]
         _, ty, comp, n = staat.idx[b]

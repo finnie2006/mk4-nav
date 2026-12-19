@@ -84,6 +84,10 @@ def indelen(ty, b, u, off, doel):
         if b == doel.blk:
             return "eigen kop"
         stop("pointer op offset 0 van een andere pagina")
+    if off % 2:
+        # MIPS laadt 32-bit velden uitgelijnd; deze structuren zijn minstens 2-uitgelijnd. Een oneven offset is
+        # dus geen pointerveld maar een toevallig bytepatroon (bitstroom/tekst): niet herschrijven, wel tellen.
+        return "toeval (oneven offset)"
     if doel.ty != 0:
         stop(f"doeltype {doel.ty:#x}: alleen wegtegels (type 0) zijn op de witte lijst")
     if ty == 0x09:
@@ -103,9 +107,19 @@ def indelen(ty, b, u, off, doel):
     if ty == 0x10:
         s4, vlag = struct.unpack_from(">HH", u, off + 4)
         for a, n in tabellen(u, 6):
-            if n and a <= off < a + 8 * n and (off - a) % 8 == 0 and doel.ok_s4(s4) and vlag in (0, 1):
+            if n and a <= off < a + 8 * n and (off - a) % 8 == 0 and doel.ok_s4(s4) and vlag in (0, 1, 2):
                 return "0x10 segment"
         stop(f"geen 8-byte record met geldige S4 ({s4:#x}, vlag {vlag})")
+    if ty == 0x19:
+        # vermoed (gemeten over alle 282 pagina's: 82.965 van 83.011 tegelpointers): record met de tegelpointer,
+        # 4-uitgelijnd, u16 0x0001 op +14, meestal naast pointers naar andere 0x19-pagina's; geen tegel-offsets
+        if off % 4 == 0 and off + 16 <= len(u) and H(u, off + 14) == 1:
+            return "0x19 net"
+        stop("geen 0x19-record (verwacht 4-uitgelijnd met 0x0001 op +14)")
+    if ty == 0x0c:
+        if off + 6 <= len(u) and doel.ok_s4(H(u, off + 4)):
+            return "0x0c stad"
+        stop(f"geen geldige S4-offset na de pointer ({H(u, off + 4):#x})")
     if ty == 0x04:
         if off == 0x0c:
             return "0x04 kop"
@@ -165,11 +179,21 @@ def uitpakken(raw, comp):
 
 # ------------------------------------------------------------------ hoofdlogica
 class Verhuizing:
-    def __init__(self, src, diepte, krap=()):
+    """Eén of meer verhuizingen in het geheugen.
+
+    overlay: {blok: uitgepakte inhoud} van pagina's die al in het geheugen gewijzigd zijn (bijv. door
+    osmaanvul/namen0e); die inhoud geldt dan als uitgangspunt. Na elke verhuizing worden de index
+    (self.idx) en het eerste vrije blok (self.vrij = nieuwe lengte van DB_1) bijgewerkt, zodat een volgende
+    verhuizing in dezelfde run daarop voortbouwt. Een verwijzer die zelf al verhuisd is, wordt op zijn
+    nieuwe plek bijgewerkt."""
+    def __init__(self, src, diepte, krap=(), overlay=None, log=None):
         self.src, self.diepte, self.krap = src, diepte, set(krap)
+        self.log = log or (lambda m: None)
         self.c = CPR(src)
         self.idx = {r[0]: r for r in index_voor(src)}
         self.cache = ptrscan.laad(src)
+        self.overlay = dict(overlay or {})
+        self.idx0 = set(self.idx)                # pagina's van het bronimage
         self.vrij = max(b + n for b, ty, comp, n in self.idx.values())    # eerste vrije blok
         self.start_vrij = self.vrij
         self.nieuw = {}          # nieuw blok -> (oude blok, ruwe pagina, compveld, type)
@@ -182,7 +206,11 @@ class Verhuizing:
         self.lijsten = {}        # oude ptr -> [(blok, type, offset, soort)]
 
     def pagina(self, b):
+        b = self.naar.get(b, b)
         if b in self.uitgepakt:
+            return self.uitgepakt[b]
+        if b in self.overlay:
+            self.uitgepakt[b] = bytes(self.overlay[b])
             return self.uitgepakt[b]
         _, ty, comp, n = self.idx[b]
         u = uitpakken(self.c.read(b * 512, n * 512), comp)
@@ -194,6 +222,8 @@ class Verhuizing:
             raise Stop(f"dieptelimiet {self.diepte} bereikt: {' -> '.join(hex(x) for x in pad)}")
         if b in pad:
             raise Stop(f"lus: {' -> '.join(hex(x) for x in pad + (b,))}")
+        if b in self.naar:
+            raise Stop(f"{b:#x} is in deze run al verhuisd (naar {self.naar[b]:#x})")
         _, ty, comp, n = self.idx[b]
         oud = (b << 8) | n
         u = bytearray(inhoud if inhoud is not None else self.pagina(b))
@@ -216,7 +246,7 @@ class Verhuizing:
                 soort = indelen(rty, r, ru, off, doel)
                 lijst.append((r, rty, off, soort))
         self.lijsten[oud] = lijst
-        zelf = [off for r, _, off, _ in lijst if r == b]          # kop + eventuele eigen verwijzingen
+        zelf = [off for r, _, off, s_ in lijst if r == b and not s_.startswith("toeval")]   # kop + eigen verwijzingen
         voor = collections.Counter(s for *_, s in lijst)
         self.keten.append(dict(niveau=niveau, blok=hex(b), type=hex(ty), oud=f"{oud:08x}", vondsten=dict(voor)))
         # 2. nieuwe plek en inpakken (blokken = zo weinig mogelijk, of gevraagd)
@@ -239,18 +269,37 @@ class Verhuizing:
         nieuw = (nieuw_b << 8) | nb
         assert nb <= 0x7f and I(raw, 0) == nieuw
         self.vrij += nb
+        self.idx[nieuw_b] = (nieuw_b, ty, cf, nb)              # index meteen bijwerken (DB_1-lengte = self.vrij)
         self.nieuw[nieuw_b] = (b, raw, cf, ty)
         self.uitgepakt[nieuw_b] = bytes(u)
         self.verhuisd[oud] = nieuw
         self.naar[b] = nieuw_b
+        self.gewijzigd.pop(b, None)       # eerder als verwijzer bijgewerkt: de oude plek blijft nu ongewijzigd
         self.keten[-1].update(nieuw=f"{nieuw:08x}", blokken=f"{n} -> {nb}",
                               compressie=f"{comp:#06x} -> {cf:#06x}")
+        self.log(f"{'  ' * niveau}verhuis {b:#x} (type {ty:#04x}) -> {nieuw_b:#x}: {nb} blokken, "
+                 f"{len(lijst) - len(zelf)} verwijzingen in {len({x[0] for x in lijst} - {b})} pagina's")
         # 3. verwijzers omzetten
         npat = struct.pack(">I", nieuw)
-        for r in sorted({x[0] for x in lijst if x[0] != b}):
+        herschrijf = collections.defaultdict(list)
+        for r, _, off, soort in lijst:
+            if r != b and not soort.startswith("toeval"):
+                herschrijf[r].append(off)
+        for r in sorted(herschrijf):
             ru = bytearray(self.pagina(r))
-            for off in alle_offsets(bytes(ru), pat):
+            for off in herschrijf[r]:
+                assert ru[off:off + 4] == pat
                 ru[off:off + 4] = npat
+            if r in self.naar:                                # verwijzer is eerder in deze run verhuisd
+                rb = self.naar[r]
+                self.uitgepakt[rb] = bytes(ru)
+                ob, oraw, ocf, oty = self.nieuw[rb]
+                res = inpakken(rb, ru, oty, ocf, len(oraw) // 512)
+                if res is None:
+                    raise Stop(f"verhuisde pagina {rb:#x} (was {r:#x}) past na de wijziging niet meer in {len(oraw) // 512} blokken")
+                self.nieuw[rb] = (ob, res[0], res[1], oty)
+                self.keten.append(dict(niveau=niveau + 1, blok=hex(r), reden=f"al verhuisd naar {rb:#x}: daar bijgewerkt"))
+                continue
             self.uitgepakt[r] = bytes(ru)
             _, rty, rcomp, rn = self.idx[r]
             res = None if rty in self.krap else inpakken(r, ru, rty, rcomp, rn)
@@ -261,6 +310,14 @@ class Verhuizing:
             self.gewijzigd[r] = (res[0], res[1], bytes(ru))
         self.vondsten.update(voor)
         return oud, nieuw, lijst
+
+    def toeval(self, oud):
+        """{blok: {offsets}} van vondsten van de oude pointer die als toeval zijn ingedeeld (niet herschreven)."""
+        uit = collections.defaultdict(set)
+        for r, _, off, so in self.lijsten.get(oud, ()):
+            if so.startswith("toeval"):
+                uit[r].add(off)
+        return uit
 
     def nacontrole(self):
         """Alles opnieuw uit de ingepakte bytes in het geheugen; oude pointers weg, nieuwe even vaak."""
@@ -284,22 +341,27 @@ class Verhuizing:
         for oud, nieuw in self.verhuisd.items():
             op, np_ = struct.pack(">I", oud), struct.pack(">I", nieuw)
             ob = oud >> 8
-            # oude pointer: alleen nog in de kop van de oude pagina
+            # oude pointer: alleen nog in de oude pagina zelf en op de als toeval ingedeelde (oneven) offsets
+            toe = self.toeval(oud)
+            terug_naar = {nb: v[0] for nb, v in self.nieuw.items()}
             rest = []
             for r in ptrscan.wie(self.cache, oud):
                 if r == ob:
                     continue
                 u = stand.get(self.naar.get(r, r))
                 if u is None:
-                    rest.append(f"{r:#x} (niet aangepast)")
-                elif op in u:
+                    u = self.pagina(r) if set(toe.get(r, ())) else None
+                    if u is None:
+                        rest.append(f"{r:#x} (niet aangepast)")
+                        continue
+                if set(alle_offsets(u, op)) - toe.get(r, set()):
                     rest.append(f"{r:#x}")
             for b, u in stand.items():
-                if op in u:
+                if set(alle_offsets(u, op)) - toe.get(terug_naar.get(b, b), set()):
                     rest.append(f"{b:#x} (nieuw/gewijzigd)")
             n_nieuw = sum(len(list(alle_offsets(u, np_))) for b, u in stand.items() if b != nieuw >> 8)
-            n_voor = sum(1 for r, *_ in self.lijsten[oud] if r != ob)
-            zelf_voor = sum(1 for r, *_ in self.lijsten[oud] if r == ob)
+            n_voor = sum(1 for r, _, _, so in self.lijsten[oud] if r != ob and not so.startswith("toeval"))
+            zelf_voor = sum(1 for r, _, _, so in self.lijsten[oud] if r == ob and not so.startswith("toeval"))
             zelf_na = len(list(alle_offsets(stand[nieuw >> 8], np_)))
             if zelf_na != zelf_voor:
                 fouten.append(f"{nieuw >> 8:#x}: eigen pointer {zelf_na} keer, verwacht {zelf_voor}")
@@ -308,7 +370,7 @@ class Verhuizing:
             if n_nieuw != n_voor:
                 fouten.append(f"nieuwe pointer {nieuw:08x}: {n_nieuw} vondsten, verwacht {n_voor}")
             rap[f"{oud:08x}"] = dict(nieuw=f"{nieuw:08x}", verwijzingen_voor=n_voor, verwijzingen_na=n_nieuw,
-                                     oud_buiten_kop=len(rest))
+                                     oud_buiten_kop=len(rest), toeval_niet_herschreven=sum(len(v) for v in toe.values()))
         return fouten, rap
 
 
@@ -341,13 +403,13 @@ def iso_plan(src, eind_blok):
     iso = cpr.iso_db(src)
     e1, oud_db1, rec = iso["DB_1"]
     oud_vol, pvd_vol = iso["volume"]
-    if e1 + -(-oud_db1 // 2048) != oud_vol or os.path.getsize(src) != oud_vol * 2048:
+    db1 = (eind_blok - BESTAND1) * 512
+    if db1 > oud_db1 and (e1 + -(-oud_db1 // 2048) != oud_vol or os.path.getsize(src) != oud_vol * 2048):
         raise Stop(f"DB_1 is niet het laatste extent van het volume (DB_1 eindigt op sector "
                    f"{e1 + -(-oud_db1 // 2048)}, volume {oud_vol}, image {os.path.getsize(src) // 2048})")
-    db1 = (eind_blok - BESTAND1) * 512
     if db1 < oud_db1:
         raise Stop("DB_1 zou krimpen")
-    sect = e1 + -(-db1 // 2048)
+    sect = max(oud_vol, e1 + -(-db1 // 2048))
     with open(src, "rb") as f:
         kop = bytearray(f.read(max(600 * 2048, rec + 2048)))
     struct.pack_into("<I", kop, pvd_vol, sect); struct.pack_into(">I", kop, pvd_vol + 4, sect)
@@ -451,8 +513,8 @@ def controle_image(V, src, out, plan, jobs, log=print):
     # 4. pagina-index van het nieuwe image: origineel + nieuwe pagina's, oude pagina's onaangeroerd
     from walk import index_voor
     idx2 = {r[0]: r for r in index_voor(out)}
-    extra = sorted(set(idx2) - set(V.idx))
-    if extra != sorted(V.nieuw) or set(V.idx) - set(idx2):
+    extra = sorted(set(idx2) - V.idx0)
+    if extra != sorted(V.nieuw) or V.idx0 - set(idx2):
         fouten.append(f"index: extra {[hex(x) for x in extra]}, verwacht {[hex(x) for x in sorted(V.nieuw)]}")
     # 5. volledige pointerscan van het nieuwe image (incrementeel t.o.v. src) en tellen op schijf
     log("pointerscan van het nieuwe image ...")
@@ -463,8 +525,15 @@ def controle_image(V, src, out, plan, jobs, log=print):
     per = {}
     for oud, nieuw_p in V.verhuisd.items():
         ob, nb = oud >> 8, nieuw_p >> 8
-        rest = [hex(r) for r in ptrscan.wie(cache, oud) if r != ob]
         op, np_ = struct.pack(">I", oud), struct.pack(">I", nieuw_p)
+        toe = V.toeval(oud)
+        rest = []
+        for r in ptrscan.wie(cache, oud):
+            if r == ob or r in V.naar:        # oude plek van een verhuisde pagina: dood (eigen pointer hieronder gecontroleerd)
+                continue
+            _, ty, cf, n = idx2[r]
+            if set(alle_offsets(uitpakken(c.read(r * 512, n * 512), cf), op)) - toe.get(r, set()):
+                rest.append(hex(r))
         n_na = zelf_na = 0
         for r in ptrscan.wie(cache, nieuw_p):
             _, ty, cf, n = idx2[r]
@@ -473,8 +542,8 @@ def controle_image(V, src, out, plan, jobs, log=print):
                 zelf_na = k
             else:
                 n_na += k
-        n_voor = sum(1 for r, *_ in V.lijsten[oud] if r != ob)
-        zelf_voor = sum(1 for r, *_ in V.lijsten[oud] if r == ob)
+        n_voor = sum(1 for r, _, _, so in V.lijsten[oud] if r != ob and not so.startswith("toeval"))
+        zelf_voor = sum(1 for r, _, _, so in V.lijsten[oud] if r == ob and not so.startswith("toeval"))
         if rest:
             fouten.append(f"oude pointer {oud:08x} nog in {rest[:5]}")
         if n_na != n_voor or zelf_na != zelf_voor:
@@ -490,7 +559,7 @@ def controle_image(V, src, out, plan, jobs, log=print):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--src", default=cpr.IMG)
-    ap.add_argument("--tegel", required=True)
+    ap.add_argument("--tegel", required=True, help="blok (hex) of meerdere, komma-gescheiden")
     ap.add_argument("--inhoud", help="nieuwe uitgepakte inhoud van de tegel (bijv. uit osmaanvul --bewaar)")
     ap.add_argument("--blokken", type=int, help="aantal blokken op de nieuwe plek (standaard: zo weinig mogelijk)")
     ap.add_argument("--diepte", type=int, default=4)
@@ -502,13 +571,18 @@ def main():
     if a.out and a.test_krap:
         sys.exit("--test-krap is alleen voor dry-runs")
     V = Verhuizing(a.src, a.diepte, [int(x, 16) for x in a.test_krap.split(",") if x])
-    b = int(a.tegel, 16)
-    if V.idx[b][1] != 0:
-        sys.exit(f"{b:#x} is geen wegtegel")
+    tegels = [int(x, 16) for x in a.tegel.split(",")]
+    for b in tegels:
+        if V.idx[b][1] != 0:
+            sys.exit(f"{b:#x} is geen wegtegel")
+    if len(tegels) > 1 and (a.inhoud or a.blokken):
+        sys.exit("--inhoud/--blokken alleen bij één tegel")
     inhoud = open(a.inhoud, "rb").read() if a.inhoud else None
-    rapport = dict(tegel=hex(b), bron=a.src)
+    V.log = lambda m: print(m, file=sys.stderr, flush=True)
+    rapport = dict(tegel=",".join(hex(b) for b in tegels), bron=a.src)
     try:
-        V.verhuis(b, inhoud=inhoud, blokken=a.blokken)
+        for b in tegels:
+            V.verhuis(b, inhoud=inhoud, blokken=a.blokken)
         pats = [struct.pack(">I", o) for o in V.verhuisd]
         bd = buiten_db(a.src, pats)
         if bd:

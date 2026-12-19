@@ -99,8 +99,8 @@ class Pagina0e:
         return bytes(u)
 
 
-def runs_in_tegel(c, idx, blk, naam):
-    t = T.tile_of(c, idx, blk)
+def runs_in_tegel(c, idx, blk, naam, pagina=None):
+    t = T.Tile(pagina(blk)) if pagina else T.tile_of(c, idx, blk)
     segs = [s for s in t.segs() if (t.name(s) or "") == naam.decode("latin-1")]
     if not segs:
         raise Fout(f"geen segmenten met naam {naam!r} in {blk:#x}")
@@ -113,14 +113,15 @@ def runs_in_tegel(c, idx, blk, naam):
     return runs
 
 
-def bladeren(c, idx, doel):
-    """Alle 0x0F-bladeren naar pagina doel: [(blk0f, off, letter, T0-index, aantal)]."""
+def bladeren(c, idx, doel, pagina=None, alleen=None):
+    """Alle 0x0F-bladeren naar pagina doel: [(blk0f, off, letter, T0-index, aantal)].
+    alleen: de 0x0F-blokken die doel noemen (bijv. uit de ptrscan-cache); standaard alle 0x0F-pagina's."""
     ptr = (doel << 8) | idx[doel][3]
     uit = []
-    for b, r in idx.items():
-        if r[1] != 0x0f:
+    for b, r in sorted(idx.items()):
+        if r[1] != 0x0f or (alleen is not None and b not in alleen):
             continue
-        _, v, _ = TI.unpack_page(c, idx, b)
+        v = pagina(b) if pagina else TI.unpack_page(c, idx, b)[1]
         pat = struct.pack(">I", ptr)
         o = v.find(pat, 8)
         while o >= 0:
@@ -136,35 +137,29 @@ def dekking(p, bl):
     return {(b, o): [p.naam(i) for i in range(s, s + n)] for b, o, l, s, n in bl}
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--src", required=True)
-    ap.add_argument("--out")
-    ap.add_argument("--tegel", required=True)
-    ap.add_argument("--naam", required=True, help="HERE-schrijfwijze (kleine letters, ß -> ss)")
-    ap.add_argument("--pagina", required=True, help="0x0E-pagina met de stadslijst")
-    ap.add_argument("--dry", action="store_true")
-    a = ap.parse_args()
-    tegel, pag, naam = int(a.tegel, 16), int(a.pagina, 16), a.naam.encode("latin-1")
-    c, idx = CPR(a.src), {r[0]: r for r in index_voor(a.src)}
+def voeg_toe(c, idx, tegel, naam, pag, pagina=None, kandidaten_0f=None, log=print):
+    """Zet straatnaam `naam` (bytes, HERE-schrijfwijze) van tegel `tegel` in 0x0E-pagina `pag` + 0x0F-blad.
+    pagina: blok -> huidige uitgepakte inhoud (overlay, bijv. de herbouwde tegel); standaard uit het image.
+    kandidaten_0f: 0x0F-blokken die pag noemen (bijv. uit de ptrscan-cache); standaard alle 0x0F-pagina's.
+    Geeft (wijzigingen {blok: uitgepakt}, controle) of gooit Fout. controle(c2, idx) controleert na het schrijven."""
+    pagina = pagina or (lambda b: TI.unpack_page(c, idx, b)[1])
     if idx[pag][1] != 0x0e or idx[pag][2] >> 8 != 2:
-        sys.exit(f"{pag:#x} is geen zlib-pagina van type 0x0e")
-
+        raise Fout(f"{pag:#x} is geen zlib-pagina van type 0x0e (0x01-stadslijsten: geen encoder)")
     # 1. runs in de wegtegel
-    runs = runs_in_tegel(c, idx, tegel, naam)
-    print(f"{tegel:#x}: {naam.decode()} = runs {[(hex(s), n) for s, n in runs]}")
+    runs = runs_in_tegel(c, idx, tegel, naam, pagina)
+    log(f"{tegel:#x}: {naam.decode()} = runs {[(hex(s), n) for s, n in runs]}")
 
     # 2. 0x0E-pagina parsen + round-trip
-    _, u, _ = TI.unpack_page(c, idx, pag)
+    u = pagina(pag)
     p = Pagina0e(u)
     if p.bouw(len(u)) != u:
-        sys.exit("round-trip van de 0x0E-pagina is niet byte-identiek: stop")
-    print(f"{pag:#x}: T0 {len(p.t0)}, T1 {len(p.t1)}, T2 {len(p.t2)}, tekst {len(p.tekst)} B; round-trip identiek")
+        raise Fout("round-trip van de 0x0E-pagina is niet byte-identiek: stop")
+    log(f"{pag:#x}: T0 {len(p.t0)}, T1 {len(p.t1)}, T2 {len(p.t2)}, tekst {len(p.tekst)} B; round-trip identiek")
     if any(p.naam(i) == naam for i in range(len(p.t0))):
-        sys.exit(f"{naam!r} staat al in {pag:#x}")
+        raise Fout(f"{naam!r} staat al in {pag:#x}")
 
     # 3. 0x0F-blad kiezen
-    bl = bladeren(c, idx, pag)
+    bl = bladeren(c, idx, pag, pagina, kandidaten_0f)
     oud_dek = dekking(p, bl)
     letter = chr(TI.sorteer(naam)[0])
     kand = []
@@ -175,18 +170,18 @@ def main():
                for x in range(s, s + n) for r in p.links(x)[0]):
             kand.append((b, o, l, s, n))
     if len(kand) != 1:
-        sys.exit(f"verwacht precies 1 0x0F-blad '{letter}' met links naar {tegel:#x}, gevonden {len(kand)}")
+        raise Fout(f"verwacht precies 1 0x0F-blad '{letter}' met links naar {tegel:#x}, gevonden {len(kand)}")
     b0f, o0f, _, s, n = kand[0]
     sleutel = TI.sorteer(naam)
     i = s
     while i < s + n and TI.sorteer(p.naam(i)) <= sleutel:
         i += 1
-    print(f"0x0F-blad {b0f:#x}+{o0f:#x} '{letter}': T0[{s}..{s + n - 1}] "
+    log(f"0x0F-blad {b0f:#x}+{o0f:#x} '{letter}': T0[{s}..{s + n - 1}] "
           f"{p.naam(s).decode('latin-1')!r} .. {p.naam(s + n - 1).decode('latin-1')!r}; invoegen op T0[{i}] "
           f"(na {p.naam(i - 1).decode('latin-1')!r}, vóór {p.naam(i).decode('latin-1') if i < len(p.t0) else '-'!r})")
     for b, o, l, ss, nn in bl:
         if (b, o) != (b0f, o0f) and ss < i < ss + nn:
-            sys.exit(f"ander blad {b:#x}+{o:#x} omvat de invoegplek: niet ondersteund")
+            raise Fout(f"ander blad {b:#x}+{o:#x} omvat de invoegplek: niet ondersteund")
 
     # 4. nieuwe records
     sjabloon = next(r for k in range(len(p.t0)) for r in p.links(k)[0]
@@ -195,7 +190,7 @@ def main():
     j = p.t0[i - 1][4] + 1                                   # T1 direct na die van de vorige rij
     k = max(q + m for q, m, _, _ in p.t1[:j])                 # T2 direct na de dekking van T1[:j]
     if any(q < k for q, _, _, _ in p.t1[j:]):
-        sys.exit("T1 na de invoegplek begint vóór het einde van de vorige dekking: niet ondersteund")
+        raise Fout("T1 na de invoegplek begint vóór het einde van de vorige dekking: niet ondersteund")
     t2n = []
     for so, cnt in runs:
         r = bytearray(sjabloon)
@@ -233,7 +228,7 @@ def main():
     blad = [TI.sorteer(q.naam(x)) for x in range(s, s + n + 1)]
     if blad != sorted(blad):
         fouten.append("blad niet gesorteerd")
-    t = T.tile_of(c, idx, tegel)
+    t = T.Tile(pagina(tegel))
     for so, cnt in runs:
         if not (t.p4 <= so < t.p4 + 32 * t.n4 and (so - t.p4) % 32 == 0) or \
                 any(t.name(so + 32 * z) != naam.decode("latin-1") for z in range(cnt)):
@@ -249,7 +244,7 @@ def main():
         else:
             continue
         if b not in pag0f:
-            pag0f[b] = bytearray(TI.unpack_page(c, idx, b)[1])
+            pag0f[b] = bytearray(pagina(b))
         struct.pack_into(">HH", pag0f[b], o + 6, KOP + R0 * ss2, nn2)
     gewijzigd = sum(1 for b, o, l, ss, nn in bl if ss >= i and (b, o) != (b0f, o0f))
     nieuw_bl = [(b, o, l, ((h(pag0f[b], o + 6) - KOP) // R0 if b in pag0f else ss),
@@ -263,32 +258,82 @@ def main():
                 fouten.append("gekozen blad dekt niet oud + nieuw")
         elif nd[key] != verwacht:
             fouten.append(f"blad {key[0]:#x}+{key[1]:#x} dekt andere namen")
-    print(f"0x0E: rij {i} + T1[{j}] + {len(t2n)} T2 op [{k}]; tekst +{len(naam) + 1} B; "
+    log(f"0x0E: rij {i} + T1[{j}] + {len(t2n)} T2 op [{k}]; tekst +{len(naam) + 1} B; "
           f"0x0F: {len(bl)} bladeren, 1 aantal +1, {gewijzigd} verschoven")
     if fouten:
-        sys.exit("FOUT: " + "; ".join(fouten))
+        raise Fout("FOUT: " + "; ".join(fouten))
     for b, v in list(pag0f.items()) + [(pag, u2)]:
         try:
             _, _, zl = patchimg.pack(b, v, idx)
-            print(f"  {b:#x}: zlib {zl}/{idx[b][3] * 512 - 8} B (vrij {idx[b][3] * 512 - 8 - zl})")
+            log(f"  {b:#x}: zlib {zl}/{idx[b][3] * 512 - 8} B (vrij {idx[b][3] * 512 - 8 - zl})")
         except ValueError as e:
-            sys.exit(f"PAST NIET: {e}")
-    print("controles vóór schrijven: in orde")
+            raise Fout(f"PAST NIET: {e}")
+    log("controles vóór schrijven: in orde")
+    wijz = {pag: u2, **{b: bytes(v) for b, v in pag0f.items()}}
+
+    def controle(c2, idx2, pagina2=None):
+        pagina2 = pagina2 or (lambda b: TI.unpack_page(c2, idx2, b)[1])
+        r = Pagina0e(pagina2(pag))
+        ok = [(r.naam(x), r.t0[x][1], r.t0[x][2], r.plaats(x), r.links(x)) for x in range(len(r.t0))] == nieuw
+        nb = []
+        for b, o, l, ss, nn in nieuw_bl:
+            v = pagina2(b)
+            nb.append((b, o, l, (h(v, o + 6) - KOP) // R0, h(v, o + 8)))
+        return ok and dekking(r, nb) == nd
+    return wijz, controle
+
+
+def kies_pagina(c, idx, tegel, naam, kandidaten_0e, pagina=None, kandidaten_0f=None):
+    """Kies de 0x0E-stadslijst voor een nieuwe naam. Kandidaten: zlib-0x0E-pagina's die naar de tegel linken en
+    daarin precies één 0x0F-blad met de beginletter van de naam waarvan rijen al naar deze tegel linken. Een
+    stadslijst kan over meerdere pagina's verdeeld zijn (en een pagina bevat lijsten van meerdere plaatsen),
+    dus de keuze valt op het blad met de meeste rijen naar deze tegel. Geeft (pagina, uitleg) of gooit Fout."""
+    pagina = pagina or (lambda b: TI.unpack_page(c, idx, b)[1])
+    letter = chr(TI.sorteer(naam)[0])
+    goed, uitleg = [], []
+    naar_tegel = lambda p, k: any(struct.unpack_from(">I", r, 0x10)[0] >> 8 == tegel for r in p.links(k)[0])
+    for pag in sorted(set(kandidaten_0e)):
+        if idx[pag][2] >> 8 != 2:
+            uitleg.append(f"{pag:#x}: 0x01 (geen encoder)"); continue
+        try:
+            p = Pagina0e(pagina(pag))
+        except Fout as e:
+            uitleg.append(f"{pag:#x}: {e}"); continue
+        bl = bladeren(c, idx, pag, pagina, kandidaten_0f(pag) if kandidaten_0f else None)
+        kand = [(sum(1 for k in range(x[3], x[3] + x[4]) if naar_tegel(p, k)), x) for x in bl if x[2] == letter]
+        kand = [(n, x) for n, x in kand if n]
+        if len(kand) == 1:
+            goed.append((kand[0][0], pag))
+        if kand:
+            uitleg.append(f"{pag:#x}: {len(kand)} blad/bladen '{letter}' met rijen naar de tegel ({[n for n, _ in kand]})")
+    if not goed:
+        raise Fout(f"geen 0x0E-stadslijst met een '{letter}'-blad naar {tegel:#x} ({'; '.join(uitleg[:6]) or 'geen kandidaten'})")
+    goed.sort(reverse=True)
+    if len(goed) > 1 and goed[0][0] == goed[1][0]:
+        raise Fout(f"twee stadslijsten even sterk ({goed[0][1]:#x}, {goed[1][1]:#x}): keuze niet eenduidig")
+    return goed[0][1], uitleg
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--src", required=True)
+    ap.add_argument("--out")
+    ap.add_argument("--tegel", required=True)
+    ap.add_argument("--naam", required=True, help="HERE-schrijfwijze (kleine letters, ß -> ss)")
+    ap.add_argument("--pagina", required=True, help="0x0E-pagina met de stadslijst")
+    ap.add_argument("--dry", action="store_true")
+    a = ap.parse_args()
+    tegel, pag, naam = int(a.tegel, 16), int(a.pagina, 16), a.naam.encode("latin-1")
+    c, idx = CPR(a.src), {r[0]: r for r in index_voor(a.src)}
+    try:
+        wijz, controle = voeg_toe(c, idx, tegel, naam, pag)
+    except Fout as e:
+        sys.exit(str(e))
     if a.dry or not a.out:
         print("--dry: niets geschreven")
         return
-
-    # 7. schrijven + nacontrole
-    patchimg.schrijf(a.src, a.out, {pag: u2, **{b: bytes(v) for b, v in pag0f.items()}}, idx=idx)
-    c2 = CPR(a.out)
-    _, ur, _ = TI.unpack_page(c2, idx, pag)
-    r = Pagina0e(ur)
-    ok = [(r.naam(x), r.t0[x][1], r.t0[x][2], r.plaats(x), r.links(x)) for x in range(len(r.t0))] == nieuw
-    nb = []
-    for b, o, l, ss, nn in nieuw_bl:
-        v = TI.unpack_page(c2, idx, b)[1]
-        nb.append((b, o, l, (h(v, o + 6) - KOP) // R0, h(v, o + 8)))
-    ok &= dekking(r, nb) == nd
+    patchimg.schrijf(a.src, a.out, wijz, idx=idx)
+    ok = controle(CPR(a.out), idx)
     print("controle na schrijven:", "in orde" if ok else "FOUT")
     if not ok:
         sys.exit(1)

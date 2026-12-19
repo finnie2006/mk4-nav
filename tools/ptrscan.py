@@ -111,7 +111,7 @@ def bouw(src, jobs, basis_src=None):
             else:
                 f.write(struct.pack(">Ii", b, len(ps)))
                 f.write(struct.pack(f">{len(ps)}I", *ps))
-    print(f"{len(res)} pagina's gescand in {time.time() - t0:.0f} s, {mislukt} niet uit te pakken -> {pad}")
+    print(f"{len(res)} pagina's gescand in {time.time() - t0:.0f} s, {mislukt} niet uit te pakken -> {pad}", file=sys.stderr)
 
 
 def laad(src):

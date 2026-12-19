@@ -74,18 +74,24 @@ class Grid:
         return best
 
 
-def tiles_in(bbox):
+def tiles_in(bbox, img=None):
+    """Wegtegels in de bbox. Met img: tegels die in dat image verhuisd zijn, krijgen hun nieuwe blok."""
     T = pickle.load(open(os.path.join(WORK, "tiles0.pkl"), "rb"))
     w, s, e, n = bbox
     gx0, gx1, gy0, gy1 = (w + 30) / 180e-9, (e + 30) / 180e-9, s / 180e-9, n / 180e-9
-    return [t for t in T if t[3] < gx1 and t[5] > gx0 and t[4] < gy1 and t[6] > gy0]
+    uit = [t for t in T if t[3] < gx1 and t[5] > gx0 and t[4] < gy1 and t[6] > gy0]
+    if img:
+        from walk import verhuiskaart
+        kaart = verhuiskaart(img)
+        uit = [(kaart.get(t[0], t[0]),) + tuple(t[1:]) for t in uit]
+    return uit
 
 
 def load_here(img, bbox, P):
     """HERE-segmenten in meters + rooster. Segment-data: (blk, s4off, deelindex)."""
     c, idx = CPR(img), {r[0]: r for r in index_voor(img)}
     grid, segs, tiles = Grid(), {}, {}
-    for t0 in tiles_in(bbox):
+    for t0 in tiles_in(bbox, img):
         blk = t0[0]
         t = tile_of(c, idx, blk)
         tiles[blk] = dict(bbox=(t0[3] * 180e-9 - 30, t0[4] * 180e-9, t0[5] * 180e-9 - 30, t0[6] * 180e-9))
@@ -152,28 +158,29 @@ def norm(n):
     return "".join(ch for ch in n if ch.isalnum())
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--bbox", nargs=4, type=float, metavar=("W", "S", "E", "N"), default=WETZLAR)
-    ap.add_argument("--naam", default="wetzlar")
-    ap.add_argument("--img", default=cpr.IMG)
-    ap.add_argument("--alles", action="store_true", help="ook parking_aisle/driveway en access=private/no meenemen")
-    a = ap.parse_args()
-    w, s, e, n = a.bbox
+def analyse(img, bbox, naam, ways=None, alles=False, log=print, schrijf=True):
+    """Gaten en componenten voor een gebied. ways: lijst in Overpass-vorm (bijv. uit tools/osmbestand.py);
+    None = ophalen via tools/overpass.py (gecachet). Geeft dict(bbox, gaps, componenten, ...) en schrijft
+    work/osm/gap_<naam>.json/.geojson (+ gap_<naam>_osm.json met de gebruikte wegen)."""
+    _log = log
+    log = lambda *a, **k: _log(" ".join(str(x) for x in a))
+    w, s, e, n = bbox
     P = Proj((s + n) / 2, (w + e) / 2)
-
-    from overpass import bbox_ways, check_complete
-    ways = bbox_ways(w, s, e, n, filt=f'["highway"~"^({CAR})$"]', out="body geom",
-                     cache=os.path.join(WORK, "osm", f"gap_{a.naam}_osm.json"))
-    check_complete(ways, need=("geometry", "tags", "nodes"), what=f"Overpass {a.naam}")
-    grid, segs, tiles = load_here(a.img, a.bbox, P)
-    print(f"HERE: {len(tiles)} tegels, {len(segs)} segmenten; OSM: {len(ways)} autowegen")
-
+    osm_pad = os.path.join(WORK, "osm", f"gap_{naam}_osm.json")
+    if ways is None:
+        from overpass import bbox_ways, check_complete
+        ways = bbox_ways(w, s, e, n, filt=f'["highway"~"^({CAR})$"]', out="body geom", cache=osm_pad)
+        check_complete(ways, need=("geometry", "tags", "nodes"), what=f"Overpass {naam}")
+    elif schrijf:
+        os.makedirs(os.path.dirname(osm_pad), exist_ok=True)
+        json.dump(dict(elements=ways), open(osm_pad, "w"))
+    grid, segs, tiles = load_here(img, bbox, P)
+    log(f"HERE: {len(tiles)} tegels, {len(segs)} segmenten; OSM: {len(ways)} autowegen")
     skipped = collections.Counter()
     gaps = []
     for wy in ways:
         tg = wy["tags"]
-        if not a.alles:
+        if not alles:
             if tg.get("service") in ("parking_aisle", "driveway", "drive-through", "emergency_access"):
                 skipped["service=" + tg["service"]] += 1; continue
             if tg.get("access") in ("private", "no") or tg.get("motor_vehicle") in ("private", "no"):
@@ -271,36 +278,56 @@ def main():
                          ways=sorted({g["way"] for g in G}), namen=sorted({g["naam"] or "" for g in G}),
                          hw=sorted({g["hw"] for g in G}), tegels=[f"{b:x}" for b in tl], aansluitingen=att))
 
-    print("overgeslagen OSM-wegen:", dict(skipped) or "-")
-    print(f"gaten: {len(gaps)} in {len(rows)} componenten, samen {sum(g['lengte'] for g in gaps) / 1000:.1f} km\n")
+    log("overgeslagen OSM-wegen:", dict(skipped) or "-")
+    log(f"gaten: {len(gaps)} in {len(rows)} componenten, samen {sum(g['lengte'] for g in gaps) / 1000:.1f} km\n")
     uitleg = dict(A="aanbouw aan 1 knoop (kan nu)", B="tussen bestaande knopen", C="splitsen van een segment nodig",
                   D="los (geen aansluiting)", E="over een tegelgrens / randknoop",
                   V="vormafwijking (zelfde straat, geen nieuwe weg)")
-    print(f"{'klasse':<40} {'comp':>5} {'km':>7}")
+    log(f"{'klasse':<40} {'comp':>5} {'km':>7}")
     for k in "ABCDEV":
         R = [r for r in rows if r["klasse"] == k]
-        print(f"{k} {uitleg[k]:<38} {len(R):>5} {sum(r['lengte'] for r in R) / 1000:>7.2f}")
-    print("\nper highway-type (km):")
+        log(f"{k} {uitleg[k]:<38} {len(R):>5} {sum(r['lengte'] for r in R) / 1000:>7.2f}")
+    log("\nper highway-type (km):")
     hw = collections.Counter()
     for g in gaps:
         hw[g["hw"]] += g["lengte"]
     for h_, L in hw.most_common():
-        print(f"  {h_:<16} {L / 1000:6.2f}")
-    print("\ngrootste componenten:")
+        log(f"  {h_:<16} {L / 1000:6.2f}")
+    log("\ngrootste componenten:")
     for r in rows[:25]:
         at = ", ".join(f"{x['soort']}@{x['blk']:x}:{x['seg']:#x}" + (f"/k{x['knoop']:#x}(g{x['graad']})" if x['soort'] == 'knoop' else "")
                        for x in r["aansluitingen"][:3])
-        print(f"  #{r['component']:<4} {r['klasse']} {r['lengte']:7.0f} m  {'/'.join(r['hw'])[:24]:<24} {('; '.join(n for n in r['namen'] if n) or '-')[:40]:<40} {at}")
+        log(f"  #{r['component']:<4} {r['klasse']} {r['lengte']:7.0f} m  {'/'.join(r['hw'])[:24]:<24} {('; '.join(n for n in r['namen'] if n) or '-')[:40]:<40} {at}")
 
-    out = os.path.join(WORK, "osm", f"gap_{a.naam}")
-    json.dump(dict(bbox=a.bbox, COVER=COVER, MIN=MIN, ATT=ATT, gaps=gaps, componenten=rows),
+    out = os.path.join(WORK, "osm", f"gap_{naam}")
+    res = dict(bbox=list(bbox), COVER=COVER, MIN=MIN, ATT=ATT, gaps=gaps, componenten=rows, overgeslagen=dict(skipped))
+    if not schrijf:
+        return res
+    json.dump(dict(bbox=bbox, COVER=COVER, MIN=MIN, ATT=ATT, gaps=gaps, componenten=rows),
               open(out + ".json", "w"), indent=1)
     feats = [dict(type="Feature", geometry=dict(type="LineString", coordinates=g["geom"]),
                   properties=dict(way=g["way"], naam=g["naam"], hw=g["hw"], lengte=g["lengte"], component=g["component"],
                                   klasse=next(r["klasse"] for r in rows if r["component"] == g["component"])))
              for g in gaps]
     json.dump(dict(type="FeatureCollection", features=feats), open(out + ".geojson", "w"))
-    print(f"\n-> {out}.json, {out}.geojson")
+    log(f"-> {out}.json, {out}.geojson")
+
+    return res
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--bbox", nargs=4, type=float, metavar=("W", "S", "E", "N"), default=WETZLAR)
+    ap.add_argument("--naam", default="wetzlar")
+    ap.add_argument("--img", default=cpr.IMG)
+    ap.add_argument("--osm", help="lokaal .osm of .osm.pbf in plaats van Overpass")
+    ap.add_argument("--alles", action="store_true", help="ook parking_aisle/driveway en access=private/no meenemen")
+    a = ap.parse_args()
+    ways = None
+    if a.osm:
+        import osmbestand
+        ways = osmbestand.wegen(a.osm, a.bbox, CAR)
+    analyse(a.img, a.bbox, a.naam, ways=ways, alles=a.alles)
 
 
 if __name__ == "__main__":

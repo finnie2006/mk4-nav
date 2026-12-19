@@ -427,7 +427,7 @@ def post_check(img, idx, blk, t_old, P, m, hits, changed):
             err.append(f"twin {o:#x} -> {nb:#x}+{nb_off:#x} klopt niet")
         else:
             st["twins_heen_terug"] += 1
-    # 0x04, 0x0e, 0x10: aantal en dezelfde straten
+    # 0x04, 0x0c, 0x0e, 0x10: aantal en dezelfde straten
     for x in hits:
         b = x["blk"]
         if x["type"] == 0x04:
@@ -436,7 +436,7 @@ def post_check(img, idx, blk, t_old, P, m, hits, changed):
                 err.append(f"0x04 {b:#x}: aantal {h(u, 0x0a)} != {t2.n4}")
             else:
                 st["0x04_ok"] += 1
-        elif x["type"] in (0x0e, 0x10) and "s4" in x:
+        elif x["type"] in (0x0c, 0x0e, 0x10) and "s4" in x:
             _, u, _ = unpack_page(c, idx, b)
             nv = h(u, x["off"] + 4)
             if t_old.name(x["s4"]) != t2.name(nv) or t_old.shape(x["s4"]) != t2.shape(nv):

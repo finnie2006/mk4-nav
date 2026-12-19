@@ -3,11 +3,12 @@
 
   python3 tools/xref0.py 599d56 [--out work/ref/xref_599d56.json]
 
-Doorzoekt (uitgepakt) alle pagina's van de types 0x04, 0x0e, 0x10 en 0x17 op de 4-byte
+Doorzoekt (uitgepakt) alle pagina's van de types 0x04, 0x0c, 0x0e, 0x10 en 0x17 op de 4-byte
 BLOCK_ID `(blok << 8) | aantal` van de tegel, en daarnaast de buurtegels uit S9 en S6 +8:
   0x04   kop +0x0c = BLOCK_ID; record i (10 bytes vanaf +0x10) hoort bij S4-record i
   0x0e   BLOCK_ID, dan u16 S4-offset, u16 aantal (run van segmenten; OpenCarin "S2 +16/+20/+22")
   0x10   BLOCK_ID, u16 S4-offset, u16 vlag
+  0x0c   (stad) BLOCK_ID, u16 S4-offset
   0x17   (TMC) BLOCK_ID's met offsets verderop; alleen gemeld, niet geïnterpreteerd
   0x00   buren: S6 +8 = BLOCK_ID, +12 = S6-offset in deze tegel (twin);
          S10/S13 +0 = BLOCK_ID, +4 = S4-offset in deze tegel
@@ -39,23 +40,25 @@ def find_all(u, pat):
         i = u.find(pat, i + 1)
 
 
-def scan(blk, c=None, idx=None, types=(0x04, 0x0e, 0x10, 0x17), progress=True):
+def scan(blk, c=None, idx=None, types=(0x04, 0x0c, 0x0e, 0x10, 0x17), progress=True, alleen=None, pagina=None):
+    """alleen: verzameling bloknummers die als enige doorzocht hoeven te worden (bijv. uit de ptrscan-cache).
+    pagina: functie blok -> uitgepakte inhoud (overlay); standaard uit het image."""
     import tile0edit as T
     c = c or CPR()
     idx = idx or {r[0]: r for r in load_idx()}
     _, ty0, comp0, n0 = idx[blk]
     ptr = (blk << 8) | n0
     pat = struct.pack(">I", ptr)
-    t = T.tile_of(c, idx, blk)
+    t = T.Tile(pagina(blk)) if pagina else T.tile_of(c, idx, blk)
     p4, n4 = t.tab[4]; p6, n6 = t.tab[6]
     ok4 = lambda o: p4 <= o < p4 + 32 * n4 and (o - p4) % 32 == 0
     ok6 = lambda o: p6 <= o < p6 + 16 * n6 and (o - p6) % 16 == 0
     hits, st = [], collections.Counter()
-    pages = [r for r in idx.values() if r[1] in types]
+    pages = [r for r in idx.values() if r[1] in types and (alleen is None or r[0] in alleen)]
     for i, (b, ty, comp, n) in enumerate(sorted(pages)):
         if progress and i % 5000 == 0:
             print(f"  {i}/{len(pages)}", file=sys.stderr, flush=True)
-        if ty == 0x04:                           # alleen de kop is nodig
+        if ty == 0x04 and pagina is None:        # alleen de kop is nodig
             raw = c.read(b * 512, min(n, 2) * 512)
             if comp >> 8 == 2:
                 u = raw[:8] + zlib.decompressobj().decompress(raw[8:], 0x20)
@@ -67,7 +70,13 @@ def scan(blk, c=None, idx=None, types=(0x04, 0x0e, 0x10, 0x17), progress=True):
                 st["0x04"] += 1
             continue
         try:
-            u = unpack(c, b, ty, comp, n)
+            u = pagina(b) if pagina else unpack(c, b, ty, comp, n)
+            if ty == 0x04:
+                if u[0x0c:0x10] == pat:
+                    cnt = struct.unpack_from(">H", u, 0x0a)[0]
+                    hits.append(dict(type=0x04, blk=b, off=0x0c, veld="kop", aantal=cnt, ok=cnt == n4))
+                    st["0x04"] += 1
+                continue
         except Exception as e:
             st[f"fout_{ty:#x}"] += 1
             continue
@@ -80,6 +89,8 @@ def scan(blk, c=None, idx=None, types=(0x04, 0x0e, 0x10, 0x17), progress=True):
                 hits.append(dict(type=ty, blk=b, off=h, veld="run", s4=o, aantal=k, ok=good))
             elif ty == 0x10:
                 hits.append(dict(type=ty, blk=b, off=h, veld="seg", s4=o, vlag=k, ok=o is not None and ok4(o)))
+            elif ty == 0x0c:                     # stad: BLOCK_ID + S4-offset (gemeten: 99,9 % geldig)
+                hits.append(dict(type=ty, blk=b, off=h, veld="stad", s4=o, ok=o is not None and ok4(o)))
             else:
                 hits.append(dict(type=ty, blk=b, off=h, veld="?", w4=o, w6=k))
             st[f"{ty:#04x}"] += 1
@@ -94,7 +105,7 @@ def scan(blk, c=None, idx=None, types=(0x04, 0x0e, 0x10, 0x17), progress=True):
     for nb in sorted(buren):
         if nb not in idx or idx[nb][1] != 0:
             continue
-        tn = T.tile_of(c, idx, nb)
+        tn = T.Tile(pagina(nb)) if pagina else T.tile_of(c, idx, nb)
         q6, m6 = tn.tab[6]
         for i in range(m6):
             o = q6 + 16 * i
@@ -111,6 +122,18 @@ def scan(blk, c=None, idx=None, types=(0x04, 0x0e, 0x10, 0x17), progress=True):
                     hits.append(dict(type=0x00, blk=nb, off=o + 4, veld=f"S{sec}", s4=v, ok=ok4(v)))
                     st[f"0x00_S{sec}"] += 1
     return dict(blk=blk, ptr=ptr, buren=sorted(buren), stats=dict(st), hits=hits)
+
+
+def snel(src, blk, c=None, idx=None, pagina=None):
+    """Zelfde uitkomst als scan(), maar alleen over de pagina's die volgens de ptrscan-cache van src de
+    pointer van blk noemen (seconden in plaats van ~10 minuten). De cache moet bij src horen."""
+    import ptrscan
+    from walk import index_voor
+    c = c or CPR(src)
+    idx = idx or {r[0]: r for r in index_voor(src)}
+    cache = ptrscan.laad(src)
+    ptr = (blk << 8) | idx[blk][3]
+    return scan(blk, c, idx, progress=False, alleen=set(ptrscan.wie(cache, ptr)), pagina=pagina)
 
 
 def main():
