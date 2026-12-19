@@ -626,6 +626,40 @@ Am Kellerkopf (Wetzlar-west, tegel `0x599d56`) eindigt bij HERE (Q4 2017) doodlo
   - de 0x02-dispatch in `db_pub` (0x2a48) en enkele functies in `db_con`/`dbpa` crashen de decompiler;
   - het definitieve bewijs is een test in de emulator, die de echte firmware draait.
 
+### Verhuis-dry-run (`tools/ptrscan.py` + `tools/verplaats.py`, 2026-12-19)
+- **Volledige pointerscan:** alle 365.339 pagina's worden uitgepakt en op elke byte-offset (4 uitlijningen) doorzocht op geldige paginapointers. Dat kost 167 s op 14 kernen; 0 pagina's zijn niet uit te pakken. Cache: `work/ref/ptrscan_<image>.bin`.
+  - Voor een testimage gaat het incrementeel (`--basis`): byte-gelijke pagina's nemen het resultaat over. Gecontroleerd op image H: 1 entry verschilt (de herbouwde tegel); een verse scan van die pagina plus 300 willekeurige geeft 0 afwijkingen.
+- **Verwijzers naar een wegtegel (bewezen voor `0x582fe9`, 508 + eigen kop):**
+
+  | Soort | Aantal | Controle |
+  |---|---|---|
+  | 0x0e T2 +0x10 (straatnaamrun) | 383 | S4-offset en aantal geldig |
+  | 0x10 record van 8 B | 51 | S4-offset geldig, vlag 0/1 |
+  | 0x00 buur S6 +8 | 58 | twin = S6-record van de doeltegel |
+  | 0x03 S8 (rooster van 256 × 4 B, één per bedekte cel) | 8 | in de tabel, uitgelijnd |
+  | eigen S10 (+ S4-offset) | 6 | S4-offset geldig |
+  | 0x00 buur S9 (8 B) | 4 | in de tabel |
+  | 0x17 TMC (x, y, pointer) | 2 | coördinaat binnen het tegelkader |
+  | 0x09 indexlijst | 1 | in de pointerlijst |
+  | 0x04 kop +0x0c | 1 | vaste plek |
+
+  `xref0.py` kende 0x09, S8 en S9 nog niet (ze bevatten geen S4-offset, dus voor herbouwen in place maakte het niet uit). De S10-records zitten in de tegel zelf en worden door `tile0ins` meegeschoven.
+  - Buiten DB_0/DB_1 (TPD, CARINET, …) is de pointer niet gevonden. Gecomprimeerde TPD-inhoud is alleen ruw doorzocht.
+- **Verhuizen (dry-run, in het geheugen):** de tegel gaat naar het eerste vrije blok na de database (`0x6e2917` → pointer `6e29171f`, bestand 1). De oude pagina blijft liggen. Alle verwijzers krijgen de nieuwe pointer en gaan opnieuw ingepakt in hun eigen blokken:
+  - 83 keer 0x0e, 3 keer 0x10, en 0x09, 0x04, 0x03 en 0x17 (alle zlib);
+  - 4 buurtegels als 0x01 via `enc01`.
+  - Past een verwijzer niet meer, dan verhuist hij recursief mee, met een diepte- en luslimiet; de keten staat in het rapport.
+- **Nacontrole (in het geheugen):** alles opnieuw uitgepakt. De oude pointer komt 0 keer voor buiten de oude kop, de nieuwe 508 keer, en de eigen verwijzingen (7) zijn omgezet.
+- **ISO:** DB_1 groeit met 16.896 B en het volume van 2.282.594 naar 2.282.602 sectoren. Op een DVD5 blijft 32,6 MB over. `isoinfo -l/-d` op een kopie van de systeemsectoren toont de nieuwe groottes.
+- **Grenzen getest:**
+  - 97 blokken → STOP;
+  - `--test-krap 0x10` → doorverhuizen van 0x10-pagina `0x31e405`, die stopt op een onbekende verwijzer (type 0x11 `0x2c3654` offset `0xa590`);
+  - `--diepte 0` → STOP op de dieptelimiet.
+- **Nog niet:**
+  - verwijzers naar andere paginatypes dan wegtegels (die staan niet op de witte lijst, dus STOP);
+  - in-place bitpatch voor 0x01-pagina's zonder encoder (0x0e/0x14–0x1e; die gaan als zlib als het past, anders STOP);
+  - schrijven van het image, inclusief dynamische DB-groottes in `cpr.py`.
+
 ## Vergelijking met OpenCarin (2026-12-19)
 
 [fdemusso/OpenCarin](https://github.com/fdemusso/OpenCarin) (MIT) is een groot Engelstalig/Italiaans project voor hetzelfde CARiN-formaat (MK3/MK4, Renault CNI1, VDO). Het is gekloond in `work/opencarin` (commit `5509b30`, buiten git). Let op: die repo bevat zelf firmwarebinaries (`firmware_extracted/`, `*.asm`) en een hardcoded tekentabel (`CHARMAP` in `carin/parser/cf1/constants.py`). Daarom nemen we er **geen bestanden of blobs** uit over. Hun "DVD 21734" is onze schijf (`11-writer-design.md` noemt `High_2019_WE_SC_SL.bin`; de aantallen per type zijn gelijk).
