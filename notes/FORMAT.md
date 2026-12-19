@@ -30,7 +30,16 @@ Alle getallen zijn **big-endian** (MIPS).
 - **Pointeropbouw volgens de firmware (bewezen uit `dbpa` 0x2b4c4 en `db_con` 0xef84):** bestand = `(ptr >> 30) | ((ptr & 0x80) >> 5)` (dus bits 31–30 plus bit 7: maximaal 8 bestanden), blok = `(ptr & 0x3fffff00) >> 8`, aantal blokken = `ptr & 0x7f`. Byte-offset = blokgrootte × blok, lengte = blokgrootte × aantal. De blokgrootte komt uit de DB-descriptor (veld +0x18, standaard 0x800; bij ons 512). DB_1 = bestand 1, dat verklaart "logisch 2³¹".
 
 ### Kop (blok 0)
-- 0x00: eigen pagina (type 0x12), 0x60..0x21f: tabel `(u16 id, u16 grootte)` voor id 1..0x5a (recordgroottes?)
+- 0x00: eigen pagina (type 0x12, compressie 0).
+- **Velden die de firmware leest (bewezen, `db_bh_read` 0x2ec8 en 0x4198; zie "Descriptor" bij Compressie 0x01):**
+  | offset | waarde hier | betekenis |
+  |---|---|---|
+  | 0x1a | 0x0022 | formaatversie → descriptor+0x14 |
+  | 0x22 | 0x0060 | → descriptor+0x16 (decoders: `< 9` → kortere offsetvelden) |
+  | 0x24 / 0x26 | 0x0068 / 31 | offset / aantal van een lijst u16-ids → vlag descriptor+0x16a+id = 1 (alleen id < 0x2d). Hier: paginatypes 0..0x1e zonder 5. |
+  | 0x28 / 0x2a | 0x00a6 / 93 | offset / aantal van de lijst `(u16 id, u16 grootte)` → descriptor+0x1e+2·id (alleen id < 0x97) |
+  | 0x2c | 0x0200 | blokgrootte → descriptor+0x18 (alleen als versie > 0x18, anders 0x800) |
+- De lijst `(id, grootte)` loopt dus van 0xa6 tot 0xa6+93·4 = 0x21a (de eerdere notitie "0x60..0x21f" was te ruim: 0x60..0xa5 zijn de velden hierboven en de typelijst).
 - 0x220..0x3af: sectietabel, 25 records van 16 bytes: `u32 A (indexwortel of 0), u32 B (eerste datapagina), u32 C (laatste datapagina), u16 id, u16 0`
 - daarna landnamen (`oesterreich`, `nederland`, ...), los van zlib
 
@@ -105,8 +114,8 @@ Dat lon = −30° op x = 0 ligt, zorgt ervoor dat heel West-Europa plus Rusland 
 - 0x08..0x43: 15 × `(u16 offset, u16 aantal)` → tabellen P0..P14 (offsets in de uitgepakte pagina, inclusief de 8-byte kop).
 - 0x44: box (zie boven). 0x54..0x73: nog onbekend (bevat soms een paginapointer, bijv. naar sectie 30).
 - **Lokale coördinaten: u16, eenheid = 64 globale eenheden** (≈ 1,15·10⁻⁵°), relatief t.o.v. (x0, y0); bereik 0 … grootte/64 (bijv. 0..0xc00 voor een tegel van 0x30000). Gecontroleerd op 315 pagina's van alle groottes.
-- P3 (klassen): `aantal+1` × `(u16 lijn-offset, u16 knoop-offset)`; de laatste is een sentinel. Vermoeden: wegklasse (7 klassen); de veerverbindingen in de IJsselmeer-tegel zitten allemaal in de laatste klasse.
-- P4 (lijnen): `aantal+1` × 32 bytes, de laatste is een sentinel. `u16 beginknoop-offset, u16 eindknoop-offset, u16 vertex-offset`; de vertices lopen tot de vertex-offset van het volgende record. Bytes 6..31 nog onbekend (bevatten o.a. waarden als `053e`, `4620`, `0290`, `1000`).
+- P3 (klassen): `aantal+1` × `(u16 lijn-offset, u16 knoop-offset)`; de laatste is een sentinel. Groep k bevat de lijnen met wegklasse k (`P4 +0x10 & 0xf`): **1.073 van 1.073** gekoppelde lijnen op twee tegels (zie "OSM-vergelijking"). De veerverbindingen in de IJsselmeer-tegel zitten allemaal in de laatste klasse.
+- P4 (lijnen): `aantal+1` × 32 bytes, de laatste is een sentinel. `u16 beginknoop-offset, u16 eindknoop-offset, u16 vertex-offset`; de vertices lopen tot de vertex-offset van het volgende record. Bytes 6..31: zie "OSM-vergelijking van wegtegels" (lengte, peiling, richting, klasse en snelheid zijn tegen OSM getoetst; de rest is nog hypothese).
 - P5 (lokale knopen): 8 bytes, `u16 x, u16 y, ?, ?`.
 - P6 (randknopen): 16 bytes, `u16 x, u16 y, u32 ?, u32 pointer naar buurpagina, u16 offset in die pagina, u16 ?`. x of y ligt precies op 0 of op het maximum (de tegelrand).
 - P7 (vertices): 6 bytes, `u16 x, u16 y, u16 ?` (derde veld meestal 0); de tabel wordt opgevuld tot een veelvoud van 4.
@@ -118,7 +127,7 @@ Dat lon = −30° op x = 0 ligt, zorgt ervoor dat heel West-Europa plus Rusland 
 - Type-0x09-pagina's (indexknopen): tabel van u16-offsets gevolgd door paginapointers naar type 0x00. Vermoeden: rasterindex per laag.
 - Type-0x08-pagina's: op `00 10 2f fc 00 18` na leeg (96 blokken). Vermoeden: een tabel die bij het laden gevuld wordt.
 
-## Compressie 0x01 — GEKRAAKT voor wegtegels type 0x00, `tools/dec01.py`
+## Compressie 0x01 — GEKRAAKT voor alle types die het gebruiken (0x00, 0x0e, 0x14–0x1e), `tools/dec01.py`
 **Waar (bewezen, firmware `V_2/RR` 0101, module `db_pub`):** `db_pub` 0x2a48 (Ghidra `FUN_2a50`) is de paginalader. Die doet een switch op `comp & 0xf00`:
 - `0x200` → kop van 8 bytes kopiëren + zlib-`uncompress` (0x6ee8) van byte 8 naar `nn·blokgrootte − 8` bytes;
 - `0x100` → bitlezer initialiseren (0x2d60) en dan een switch op het **paginatype** (u16 op +4, 42 gevallen, PIC-switch op 0x2aa4):
@@ -134,7 +143,21 @@ Dat past precies op de database: compressie 0x01 komt alleen voor bij type 0x00 
 
 **Bitlezer (bewezen, 0x319c):** MSB-first; `read(n)` geeft de volgende n bits (maskertabel `(1<<n)−1`, n = 0..16). Na de letterlijke delen begint de bitstroom op de eerstvolgende byte. `W = bits(nn·blokgrootte)` (bitbreedte van een offset in de uitgepakte pagina, blokgrootte 0x200). `bits(n)` (0x2dd4) = 1 als n = 1, anders het aantal bits van n−1.
 
-**Descriptor (bewezen):** `descriptor + 0x1e + 2·id` = de grootte uit de lijst `(u16 id, u16 grootte)` in blok 0 (vanaf 0xa2). Voor wegtegels: kop 0x74 (id 0x0b), tabelparen op +8 (id 5), P0–P2 10 bytes (id 0x40), P3 4 (0x12), P4 0x20 (8), extra velden in P4 vanaf +0x1a (9), P5 8 (0x10), P6 0x10 (6), P7 6 (0x0c), P9 8 (0x0f), P10 8 (0x14), P11 6 (0x13), P12 6 (0x15), P13 8 (0x4c), P14 4 (0x59). **Niet** in de lijst: de versie (descriptor+0x14) en descriptor+0x16. Empirisch: versie ≥ 0x1b (alle versietakken actief) en +0x16 ≥ 9 (P6-buuroffset 16 bits); met lagere waarden loopt de stroom niet uit op het paginaeinde.
+**Descriptor (bewezen):** `descriptor + 0x1e + 2·id` = de grootte uit de lijst `(u16 id, u16 grootte)` in blok 0. Voor wegtegels: kop 0x74 (id 0x0b), tabelparen op +8 (id 5), P0–P2 10 bytes (id 0x40), P3 4 (0x12), P4 0x20 (8), extra velden in P4 vanaf +0x1a (9), P5 8 (0x10), P6 0x10 (6), P7 6 (0x0c), P9 8 (0x0f), P10 8 (0x14), P11 6 (0x13), P12 6 (0x15), P13 8 (0x4c), P14 4 (0x59).
+
+**Herkomst van de descriptor, versie en d16 (bewezen, uit de code):**
+- `db_pub` leest versie en d16 via twee getters: 0x2930 = `lhu v0,0x14(desc)` en 0x2980 = `lhu v0,0x16(desc)`, met `desc` = gp−0x7f24. Die pointer zet 0x2508 op `basis + basis[0x24]`, waarbij `basis` (gp−0x7f38) de gedeelde datamodule is waaraan `db_pub` bij het starten koppelt (0xb0e0).
+- Die datamodule maakt `db_con` 0x6148 aan. Woord [9] van de modulekop = offset van een blok van 0x1e8 bytes: de descriptor. `db_con` FUN_c964 vult die door 0x1ec bytes te lezen uit het bestand **`/c0/_129_/pm/compunit/nav/data/db_info`** (vast geheugen van de navcomputer, niet op de dvd) en te kopiëren met 0x13118.
+- `db_info` wordt geschreven door **`db_bh_read`** (aanroepen van de schrijffunctie 0x540c op 0x36a4 en 0x592c). Die module bouwt de descriptor bij het openen van de database uit **blok 0 van DB_0** (0x2ec8, Ghidra FUN_2ec8 → 0x4198):
+  - `desc+0x14 = blok0[0x1a]` (u16, hier **0x22**), `desc+0x16 = blok0[0x22]` (u16, hier **0x60**);
+  - `desc+0x18 = blok0[0x2c]` (blokgrootte; alleen als versie > 0x18, anders 0x800);
+  - `desc+0x1e+2·id = grootte` uit de lijst op blok0[0x28] (blok0[0x2a] paren, alleen id < 0x97);
+  - `desc+0x16a+id = 1` voor elke id in de lijst op blok0[0x24] (blok0[0x26] ids, alleen id < 0x2d). **desc+0x193** (de keuze tussen 0x3a3c en 0x3c9c voor type 0x0e) is dus de vlag voor id **0x29**. Die staat niet in de lijst, dus 0 → type 0x0e gaat via 0x3a3c.
+  - de overige velden (`desc+0`, `+4`/`+8`, `+0xc..+0x13`, `+0x197..+0x199`, `+0x19a` = 0x4c bytes tekst) komen uit andere bronnen (o.a. de eerste datapagina); niet verder uitgezocht. `db_bh_read` kiest daarbij zelf takken op versie < 0x1d en < 0x1f.
+  - `dbd` leest en schrijft hetzelfde bestand ook, maar past alleen het u16 op +0x1e8 aan (standaard 0xb).
+- **Gevolg voor de decoders:** alle versietakken in `db_pub` (> 0x13, > 0x14, > 0x16, > 0x1a, > 0x1c) zijn actief, want 0x22 is groter. Ook `d16 < 9` is onwaar: de P6-buuroffset (type 0) is 16 bits, T2+0x14 (type 0x0e) is `read(15)<<1`. De eerdere empirische waarden (versie ≥ 0x1b, d16 ≥ 9) kloppen daarmee; `tools/dec01.py` leest ze nu met `desc()` uit blok 0.
+- **Checks en maskers erbij (bewezen):** in `db_pub` alleen `slti` na de getters: versie tegen 0x14, 0x15, 0x17, 0x1b en 0x1d (7 plekken), d16 tegen 9 (3 plekken: 0x3978, 0x4198, 0x676c); geen maskers. `db_bh_read` begrenst de ids (< 0x97 en < 0x2d), past de blokgrootte alleen toe bij versie > 0x18 (0 → 0x800) en controleert verder niets aan de versie. `db_con` stopt alleen als de blokgrootte kleiner is dan 0x200.
+- **Hypothese:** blok0[0x22] (0x60) is gezien de naam in de code (d16, in `db_pub` alleen `< 9`) een tweede versienummer (subversie). Een betekenis als "offset van de lijst" klopt niet: die lijsten staan op 0x68 en 0xa6.
 
 **Indeling van een 0x01-wegtegel (bewezen, decoder 0x5e6c):**
 1. Letterlijk: kop 0x00..0x73 (beschrijft de **uitgepakte** indeling), dan 2 bytes `k74, k75`, dan P3 (`aantal+1` × 4), P9, P10 en (als aantal ≠ 0) P12.
@@ -159,14 +182,52 @@ Dat past precies op de database: compressie 0x01 komt alleen voor bij type 0x00 
    - versie > 0x1a: P4 `+0x18, +0x19` (vlag 0 = prev, anders 2 × read(8)).
 3. Dus **k75 = bitbreedte van coördinaatdeltas** en **k74 = bitbreedte van P4-veld +0x0c**. Dunne tegels hebben grotere sprongen tussen knopen en dus grotere breedtes; dat verklaart het omgekeerde verband met de paginagrootte.
 
-**Validatie (bewezen, `python3 tools/dec01.py check`):** alle **91.651** 0x01-wegtegels pakken zonder fout uit. **217.740 van de 217.740** randknopen die ruwe/zlib-buurtegels naar een 0x01-tegel opgeven, komen exact overeen met de uitgepakte P6 (globale coördinaat `x0 + 64·x`, `y0 + 64·y`; 0 fout). De stroom eindigt bij 87.753 pagina's in het laatste blok, en bij 3.898 in het voorlaatste (daarna alleen opvulling). **Opvulling (bewezen, 612 van 612 in een steekproef):** na het laatste veld volgt een stopbit `1` en dan nullen (bij een stroom die op een bytegrens eindigt is dat één byte `0x80`). Daardoor hebben 11.618 pagina's een staart die niet nul is. De volledige controle duurt ~32 minuten (de bitlezer leest bit voor bit).
+**Validatie type 0x00 (bewezen):** alle **91.651** 0x01-wegtegels pakken zonder fout uit. **217.740 van de 217.740** randknopen die ruwe/zlib-buurtegels naar een 0x01-tegel opgeven, komen exact overeen met de uitgepakte P6 (globale coördinaat `x0 + 64·x`, `y0 + 64·y`; 0 fout). De stroom eindigt bij 87.753 pagina's in het laatste blok, en bij 3.898 in het voorlaatste (daarna alleen opvulling). **Opvulling (bewezen, 91.651 van 91.651):** na het laatste veld volgt een stopbit `1` en dan nullen (bij een stroom die op een bytegrens eindigt is dat één byte `0x80`). Daardoor hebben 11.618 pagina's een staart die niet nul is.
+
+**Snelle controle (`tools/dec01.py check`):**
+- `python3 tools/dec01.py check --sample 200` — 200 willekeurige pagina's per type (vaste seed), ~1,5 min, waarvan ~85 s voor de buurtest van type 0. Zonder type 0: `--types e,14,15,16,1c,1d,1e` (~5 s).
+- `--limit N` (de eerste N per type), `--types` (hex, kommagescheiden), `--no-p6` (buurtest overslaan), `--raw` (draai de invarianten op ruwe/zlib-pagina's: controle van de test zelf), `-v`.
+- De buurtest voor type 0 werkt nu lokaal en in beide richtingen: volg de eigen P6-verwijzingen (buurpagina, offset) van de uitgepakte tegel en vergelijk de globale coördinaat met het P6-record in de buurtegel (ruw, zlib of zelf 0x01). Steekproef 200: 8.229 van de 8.229 goed (7.764 naar 0x01-buren, 465 naar ruwe/zlib-buren).
+- De bitlezer leest nu met `int.from_bytes` in plaats van bit voor bit. Byte-identiek aan de oude versie (300 van 300 tegels, inclusief eindpositie); de 32 minuten van de oude volledige controle zaten vooral in het verzamelen van verwachtingen over alle tegels (`diff01.collect`).
+
+### 0x01 bij type 0x0e (bewezen uit de assembly, `decode0e`)
+Decoder `db_pub` 0x3a3c (type 0x0e als typevlag 0x29 niet gezet is, zie Descriptor) met tabeldecoder **0x32c0** (Ghidra crasht hierop, dus uit de assembly; mode = 4e argument, switchtabel op 0x3358 met index mode−0x69; fase = 5e argument op 8(sp)). Ten opzichte van type 0x00:
+- **Letterlijk:** kop `sz[0x2b]` = 0x30 bytes (tabelparen op +8: T0, T1, T2), dan **u16 n** en een **opzoektabel van n × 12 bytes** die in de bron blijft staan (0x2ea0 geeft alleen een pointer en schuift op), dan 2 breedtebytes `w2c, w2b`. Geen P3/P9/P10/P12-achtige letterlijke tabellen.
+- **Bitstroom** (`w09 = bits(aantal T1)`, `w11 = bits(aantal T2)`, `w1d = bits(n)`, geen sentinels):
+  - **T0** (mode 0x69, `sz[0x2d]` = 8 B): `+0 = read(W)`; `+2 = read(2) + (read(1)<<4)` (byte); `als read(1): +3 = read(3), +4 = read(W)`, anders +3..+5 van prev; `+6 = T1-offset + read(w09)·6`.
+  - **T1** (mode 0x94, `sz[0x41]` = 6 B, fase 0x1c): `+0 = T2-offset + read(w11)·0x18`; `+2 = read(1) ? read(w11)+2 : 1` (byte, aantal T2-records); `+3 = read(1)`.
+  - **T2** (mode 0x95, `sz[0x42]` = 0x18 B): `v = read(w1d)`; +0..+7 en +0x10..+0x13 = de 12 bytes van opzoekrecord v; `als read(1)`: +8, +0xa, +0xc, +0xe elk `read(1) ? read(16) : read(w2c)`, anders alle vier 0x7fff; `+0x14 = read(d16<9 ? 13 : 15) << 1`; `+0x16 = read(w2b)`.
+  - **Tekstblok** (0x2ec8, zelfde als type 0).
+  - versie > 0x1c: **T1** nogmaals, fase 0x1d: `+4 = read(16)`.
+- Niet nagebouwd: 0x3c9c (bij typevlag 0x29; dan T1 met grootte `sz[0x84]`, T2 via `sz[0x128]`, mode 0x8f/0x96). Komt in deze database niet voor.
+- **Validatie (bewezen, alle 642 pagina's):** geen fout; de stroom eindigt altijd in het laatste blok; daarna **alleen nullen, zonder stopbit** (642 van 642; anders dan bij type 0). T1+4 is overal 0, zowel in 0x01 als in 700 zlib-pagina's, dus de laatste read slokt geen stopbit op. **Invarianten** (gelden ook op alle 78.162 ruwe/zlib-pagina's van type 0x0e): de T1-records `(u16 T2-offset, u8 aantal)` zijn uitgelijnd, niet-dalend, zonder gaten (bereiken mogen in elkaar liggen) en dekken T2 precies; T0+6 wijst naar een T1-record. 642 van 642 goed.
+
+### 0x01 bij types 0x14, 0x15, 0x16, 0x1c, 0x1d, 0x1e (bewezen uit de assembly, `decode14`)
+Decoder `db_pub` 0x4b88 met tabeldecoder **0x4228**. De fase die de decompiler kwijtraakte is het 5e argument op 8(sp): **0xe** in de eerste ronde, **0x14** in de ronde bij versie > 0x13 en **0x17** bij versie > 0x16 (uit `li t0,..; sw t0,0x8(sp)` vóór elke aanroep). Ten opzichte van type 0x00:
+- **Letterlijk:** kop `sz[0x3d]` = 0x34 bytes (zes tabelparen op +8), dan 4 breedtebytes `w04, w03, w02, w01` (w01 ongebruikt). Geen letterlijke tabellen.
+- **Kopveld +0x30** (`8 + sz[0x3f] + 0x10`): ≠ 0 → T3 = u16-coördinaten (4 B, deltacodering als bij type 0), 0 → T3 = 2 × u32 (8 B). Ook de stap voor verwijzingen naar T3 is 4 of 8.
+- **Bitstroom** (`w05 = bits(aantal T3 + 1)`; T0, T1 en T2 hebben aantal+1 records, met sentinel):
+  1. **T0** (mode 0x80, `sz[0x3b]` = 4 B): `+0 = read(7)`, `+1 = read(1)`, `+2 = read(W−1)<<1`.
+  2. **T1** (mode 0x7f, `sz[0x3a]` = 0x14 B): `+0 = read(W)`; `+2 = T3-offset + read(w05)·stap`; `+4 = read(1) ? read(32) : read(w03)`; `+8 = read(32)`; `+0xc = read(32)`.
+  3. **T2** (mode 0x81, `sz[0x3c]` = 0x10 B): `+0 = read(W)`; `+2` als bij T1; `+4 = read(1) ? read(32) : read(w04)`.
+  4. **T3** (mode 0xac of 0xae): x/y met prefixcode `0` = +read(w02), `10` = −read(w02), `11` = read(16) (eerste record read(16)); of 2 × read(32).
+  5. **Tekstblok.**
+  6. versie > 0x13: 5 × read(8) = breedtes `w00, wff, wfe, wfd, wfc`; **T4** (mode 0x17, `sz[0x15]` = 6 B, fase 0x14): +0/+2/+4 elk `read(1) ? read(16) : read(wfe/wfd/wfc)`; **T1** fase 0x14: `+0x10 = read(W−1)<<1`, daarna `read(read(1) ? 16 : w00)` **gelezen en weggegooid** (ook in de assembly: geen opslag vóór de sprong naar het luseinde); **T2** fase 0x14: `+8 = read(W−1)<<1`, `+0xa = read(1) ? read(16) : read(wff)`.
+  7. versie > 0x16: **T5** (mode 0x10, `sz[0x59]` = 4 B, fase 0x17): `+0 = read(W)`, `+2 = read(8)`, `+3 = read(5)`, elk met vlag 0 = prev (als P14 van type 0); **T1** fase 0x17: `+0x12 = read(W−1)<<1`; **T2** fase 0x17: `+0xc = read(W−1)<<1`; twee optionele tekstblokken (elk na `read(1) == 1`).
+- **Validatie (bewezen, alle 14.225 pagina's: 250 + 2.265 + 11.049 + 544 + 103 + 14):** geen fout; de stroom eindigt in 14.188 gevallen in het laatste blok, in 37 eerder (daarna alleen opvulling of de staart hieronder). **Invarianten** (gelden ook op alle 8.774 ruwe/zlib-pagina's van deze types, 0 fout): T1+2 en T2+2 (inclusief sentinel) wijzen uitgelijnd en niet-dalend in T3; T1+0x12 wijst uitgelijnd in T5, of is een waarde kleiner dan de kop (gezien: 4, in ruwe én 0x01-pagina's; "geen verwijzing"). 14.225 van 14.225 goed. Voorbeeld van een uitgepakte 0x16-pagina: T1+0x12 = T5-offset + 4·i, T2+8 = T4-offset, T5+0 = stringoffsets in het tekstblok (de strings zijn leesbare plaatsnamen).
+- **Na de laatste read van V32 (bewezen, alle 0x01-pagina's van deze types)** staat altijd een van drie vormen:
+  - aantal T2 = 0 → alleen nullen (geen stopbit);
+  - aantal T2 > 0 → een `1` direct na het eind en dan nullen;
+  - aantal T2 > 0 → **extra data**: n2 records × (`vlag 0` = vorige waarde, `vlag 1` = read(16)) en dan een stopbit `1` en nullen. Bij alle 7.634 pagina's met extra data komt deze lezing precies uit op stopbit + nullen.
+- **Hypothese:** die extra data is het veld **T2+0x0e**. Dat veld wordt door V32 niet uit de 0x01-stroom gelezen (blijft 0), maar is in zlib-pagina's van 0x15/0x16 in 83–92 % van de records niet-nul (alleen de lage byte; maximum 246 in een steekproef van 800 zlib-pagina's van type 0x16). De waarden uit de staart (o.a. 0, 73, 81, 105, 196, 150, 21, 14) overlappen sterk met die in zlib-pagina's. Waarschijnlijk is het een veld van een nieuwere formaatversie (data 0x22, hoogste versietak in V32 0x1d) dat V32 overslaat. `decode14(..., ext=True)` vult het in (gemarkeerd als buiten de firmware); `check` gebruikt dat om te laten zien dat de hele stroom verbruikt wordt.
+- **Kleinste set checks om een 0x01-decoder voor deze types te valideren:** (1) geen uitzondering en geen overloop; (2) einde in het laatste blok, met daarna een van de staartvormen hierboven (0x0e: alleen nullen); (3) de verwijzingsinvarianten (0x0e: T1-dekking van T2 en T0→T1; 0x14–0x1e: T1/T2→T3 en T1→T5), eerst gecontroleerd op ruwe/zlib-pagina's met `--raw`. Een verkeerde breedte of veldvolgorde laat de stroom ontsporen; dan falen (2) en (3) bijna altijd tegelijk.
 
 **Eerder data-onderzoek (blijft geldig):** de 41.453 buurverwijzingen landen allemaal op een P6-recordgrens; van elke randknoop ligt één coördinaat op de tegelrand; de waarden staan niet letterlijk of met vaste bitafstand in de stroom (klopt: x/y zijn deltas met prefixcode, en records hebben variabele lengte).
 
 **Open:**
-- Decoders voor type 0x0e (0x3a3c/0x3c9c) en types 0x14–0x1e (0x4b88/0x4228) zijn gevonden, maar nog niet nagebouwd. In 0x4228 verliest de decompiler een faseparameter (`local_res8`: 0xe/0x14/0x17); dat moet uit de assembly komen.
-- Betekenis van de velden (P4 +0x0a..+0x1c, P5/P6 +6/+7, P11, P13, P14) via OSM-vergelijking.
-- Waar descriptor+0x14 (versie) en +0x16 vandaan komen (vermoedelijk de kop van blok 0 of `nav_db.tib`).
+- Betekenis van de velden (P4 +0x0a..+0x1c, P5/P6 +6/+7, P11, P13, P14; bij 0x0e en 0x14–0x1e alle velden) via OSM-vergelijking.
+- T2+0x0e bij types 0x14–0x1e: zie de hypothese hierboven. Ook nog onbekend: waarom 93 pagina's alleen een `1` na het eind hebben.
+- 0x3c9c (type 0x0e met typevlag 0x29) en 0x3e18 (type 0x29) zijn niet nagebouwd: komen in deze database niet voor.
 
 **Firmware-onderzoek (Ghidra 12.2 headless, MIPS:BE:32; tools: `tools/os9mod.py`, `tools/os9calls.py`, `tools/mipsfix.py`)**
 - De MK4 draait de familie **`V_2/RR`** (keuze van de gebruiker). Varianten: `0101/BMWC01S`, `0101/BMWM01S`, `0102/BMWOCN`, `0103/BMWOCN`. `bsw2` is in 0101/0103 byte-identiek (md5 `5629889d…`) aan het eerder geanalyseerde `mod_bsw2`. Daarnaast `navboot` (120–152 modules, met o.a. kaarttekenaar `drawer`), `gsw_tools`, `ssw_tools`, `bsw_tools` en `loader.ini` (OS-9-bootimage: kernel, drivers, shell; 107–111 modules, niets DB-gerelateerd). `V_2/PSH4` is Windows CE op SH4 (`Nk.fli`), niet de MIPS-navcomputer.
@@ -192,13 +253,149 @@ Dat past precies op de database: compressie 0x01 komt alleen voor bij type 0x00 
      Controles: de verplaatste instructie is nooit een sprong (geen PC-relatieve code), switch-tabellen worden herkend, en een slot die zelf sprongdoel is wordt niet aangeraakt. Zonder `--ds` is de uitvoer byte-identiek aan de oude versie. `db_con`: 77 sprongen herschreven, 72 niet (gevulde eigen slot met een andere instructie dan in patroon c); `dbpa`: 337 en 297; `db_pub`: 30 en 162.
      Resultaat: `db_con` 0x4424 en 0x6148 decompileren nu (geen "Bad instruction count" meer in `db_con`; 8 functies laten de decompiler nog crashen); `dbpa` van 16 naar 11 mislukte functies (3 met nog een ongepatchte sprong, 8 crashes).
   5. **Aanroepdoelen:** een aanroep `lui at,hi; addiu at,at,lo; addu at,at,s8; jalr at` landt op **X + 0x7ff0** (bewezen: in `db_pub`, `db_con` en `dbpa` staat daar in 1.335 van de 1.958 aanroepen `sw ra,0(sp)` of `lui t0,0`; bij +0x7ff8 in 5). Ghidra laat de functie 8 bytes later beginnen (na `sw ra,0(sp); or t0,sp,zero`), dus `unaff_s8 + X` ↔ Ghidra-naam `FUN_(X+0x7ff8)`.
+- **`db_info` (bewezen):** de DB-descriptor staat als bestand van 0x1ec bytes in `/c0/_129_/pm/compunit/nav/data/db_info`. `db_bh_read`, `db_con`, `dbd` en `dbq` bevatten elk dezelfde lees- en schrijffunctie (open modus 1, resp. 3 of aanmaken met modus 2). Alleen `db_bh_read` schrijft een nieuwe inhoud (gebouwd uit blok 0, zie "Herkomst van de descriptor"); `dbd` past alleen +0x1e8 aan. `db_bh_read` en `dbd` zijn na `mipsfix.py --ds` (82 + 37 sprongen in `dbd`) met Ghidra gedecompileerd.
 - `db_con` 0x4424 (na de patches leesbaar) = toestandsmachine van openstaande verzoeken (toestand op +0x1c: 0..6; soort op +0x15: 0/1/2/5), en 0x6148 = initialisatie van het gedeelde cachegeheugen (indeling, opslaan en terugladen van de cache). Geen van beide kijkt naar het compressieveld: dat gebeurt in `db_pub`.
 
 **Bijvangst:** type 0x0b (sectie 12) = index van landenlijsten per beginletter (10-byte-records: paginapointer, teken, offset, aantal); type 0x0a (sectie 11) = landnamen. Tekst is **Latin-1** (`0xf6` = ö).
 
+## OSM-vergelijking van wegtegels (`tools/osmcmp.py`, 2026-12-19)
+
+`osmcmp.py <lat> <lon>` zoekt de kleinste wegtegel die het punt bevat en pakt die uit. Daarna haalt het de OSM-wegen in dezelfde bbox op via Overpass; alleen de bbox wordt verstuurd en het antwoord wordt gecachet in `work/osm/`. Elk segment wordt gekoppeld aan de OSM-weg met de kleinste gemiddelde afstand (≤ 8 m). Het script schrijft kruistabellen en twee GeoJSON-lagen. De veldnamen komen uit OpenCarin (`03-road-network.md` §6.7). Hieronder staat wat **op onze schijf** klopt.
+
+Getoetst op twee tegels:
+
+| Tegel | Gebied | Compressie | Segmenten | Gekoppeld |
+|---|---|---|---|---|
+| `0x586ef8` | Utrecht-centrum | 0x01 | 806 | 758 |
+| `0x586df4` | knooppunt Oudenrijn (A2/A12) | zlib | 390 | 315 |
+
+**Data-bevestigd (deze twee tegels; nog niet schijfbreed):**
+- **P4 +0x0c = lengte in meters.** De verhouding tot de geometrische lengte heeft mediaan 1,004 en 1,005 (p10–p90 0,99–1,02).
+- **P4 +0x0e = peiling bij het vertrek uit de beginknoop**, in 1/256 slag (0 = noord, met de klok mee). Mediaan fout 1,0°; 859 van 877 binnen 10°.
+- **P4 +0x0b bits 4–5 = rijrichting:**
+  - 1 = alleen in opgeslagen richting: 167 van 200 eenrichting mee;
+  - 2 = alleen tegen: 165 van 208;
+  - 0 = tweerichting;
+  - 3 = gesloten voor auto's (voetgangersgebied).
+  - Afwijkingen zijn vooral fiets- en buspaden en kleine OSM-verschillen (HERE 2017 tegenover OSM 2026).
+- **P4 +0x10 & 0xf = wegklasse**, gelijk aan de P3-groep (1.073 van 1.073):
+
+  | Klasse | OSM `highway` |
+  |---|---|
+  | 0 | motorway en motorway_link |
+  | 1–2 | primary/secondary |
+  | 3 | tertiary |
+  | 4 | unclassified |
+  | 5 | residential |
+  | 6 | pedestrian, footway, path, steps en service |
+
+- **P4 +0x0a bits 0–4 = snelheidscategorie** (geen km/h). Hoe de categorie overeenkomt met OSM `maxspeed`:
+
+  | Categorie | OSM `maxspeed` |
+  |---|---|
+  | 2 | voetgangers |
+  | 5 | 30 |
+  | 11 | 50 (soms 30) |
+  | 22 | 80 |
+  | 26 | 100 |
+  | 31 | 130 |
+
+**Hypothese (zwak of maar deels getoetst):**
+- **P4 +0x1a → P2-record → +0 = naamoffset.** Bij 689 van 882 segmenten met een naam is die gelijk aan de OSM-naam. De rest:
+  - alternatieve namen (brugnamen, wegnummers zoals `a12`);
+  - koppelfouten;
+  - een paar onzinstrings: daar wijst het P2-record kennelijk niet naar een naam (nog uitzoeken).
+- **P4 +0x1c bit 3 = brug:** 27 van de 33 gekoppelde OSM-bruggen hebben bit 3, maar slechts 27 van de 60 segmenten met bit 3 zijn in OSM een brug (zonder bit 3: 6 bruggen tegen 1.007 andere segmenten). De richting klopt, de precisie is laag.
+- **P4 +0x11 & 0xf = 9: korte verbinding binnen een kruispunt.** Gezien op 38 segmenten; geen OSM-tag om dit te toetsen. Rotondes (5/6) komen in deze tegels niet voor.
+
+Uitvoer staat in `work/osm_utrecht.txt`, `work/osm_oudenrijn.txt` en `work/osm/<blk>_{schijf,osm}.geojson`. Die bestanden blijven buiten git, omdat het schijfdata zijn.
+
+## Vergelijking met OpenCarin (2026-12-19)
+
+[fdemusso/OpenCarin](https://github.com/fdemusso/OpenCarin) (MIT) is een groot Engelstalig/Italiaans project voor hetzelfde CARiN-formaat (MK3/MK4, Renault CNI1, VDO). Het is gekloond in `work/opencarin` (commit `5509b30`, buiten git). Let op: die repo bevat zelf firmwarebinaries (`firmware_extracted/`, `*.asm`) en een hardcoded tekentabel (`CHARMAP` in `carin/parser/cf1/constants.py`). Daarom nemen we er **geen bestanden of blobs** uit over. Hun "DVD 21734" is onze schijf (`11-writer-design.md` noemt `High_2019_WE_SC_SL.bin`; de aantallen per type zijn gelijk).
+
+**Bewezen (eigen run, `tools/cmp_opencarin.py`):** hun Python-decoders (`carin/parser/cf1`) krijgen onze descriptor mee (versie 0x22, d16 0x60, groottes uit blok 0) en geven dan **byte-identieke** uitvoer met `dec01.decode(ext=True)`. Kopbytes 6–7 zijn niet vergeleken, omdat OpenCarin daar eigen breedtes zet. Resultaten:
+
+| Type | Identiek |
+|---|---|
+| 0x00 | 50 van 50 (steekproef; volledige run loopt nog) |
+| 0x0e | 642 van 642 |
+| 0x14 | 250 van 250 |
+| 0x15 | 2.265 van 2.265 |
+| 0x16 | 11.049 van 11.049 |
+| 0x1c | 544 van 544 |
+| 0x1d | 103 van 103 |
+| 0x1e | 14 van 14 |
+
+De T2+0x0e-staart is meegerekend. `carindb-rs` (Rust) is niet gedraaid: er is geen Rust-toolchain en we installeren niets zonder toestemming. Hun eigen claims (91.651 van 91.651 en dezelfde aantallen per type, `04-cf1-codec.md` §9.11.11–12) komen overeen met de onze.
+
+**Descriptorvelden: stand in OpenCarin tegenover de onze**
+- **Versie (`blok0[0x1a]`, DB-REL 34 = 0x22):**
+  - OpenCarin leest de versie ook van +0x1A (FW-0009 en FW-0010 *verified* op instructieniveau).
+  - Hun pass 0x1B ("DB-REL ≥ 27") staat op CODEC-0019 *partial*. Bij ons staat de `slti`-check 0x1b in de assembly van `db_pub`.
+- **d16 (`blok0[0x22]` = 0x60):**
+  - OpenCarin noemt dit de "sub-revision". Ze kozen de waarde aanvankelijk data-gedreven (`calibrate()` geeft 9); de check is `< 9`.
+  - Dezelfde twee breedtes als bij ons: P6 14/16 bits (`0x676c`) en 0x0e T2+0x14 13/15 bits (`0x3978`).
+  - Dat de buffer in `db_bh_read` blok 0 is, staat bij hen nog op **FW-0011 *partial***. Bij ons is de keten bewezen: blok 0 → `db_bh_read` 0x2ec8/0x4198 → `db_info` → `db_con` → `db_pub`. Daarmee is hun open punt gesloten.
+  - Hypothese bij beide: het is een (sub)versienummer en geen offset.
+- **Opvulling na pass 0x1B (type 0):** bij hen CODEC-0006 *partial*. Bij ons bewezen op deze schijf: 91.651 van 91.651 eindigen op stopbit + nullen. Geen firmware leest dat bit.
+- **Type 0x0e:**
+  - Hun decoder is een port van de **m68k-firmware (CC-93 `pbp`)**, niet van de RR-firmware. Het verschil tussen RR en Mk3 is bij hen open (CODEC-0017 *partial*: 10 blokken; CODEC-0016 *partial*). Ook de keuze 0x3a3c/0x3c9c via `L+0x193` is daar open.
+  - Bij ons komt `decode0e` rechtstreeks uit RR 0x3a3c/0x32c0, en de keuze volgt uit typevlag 0x29 in blok 0 (= 0 → 0x3a3c).
+  - Bij ons is er ook de **fase 0x1d** (T1+4 = read(16) bij versie > 0x1c). Die ontbreekt bij hen ("+4-5 sconosciuti, lasciati a 0"). Op deze schijf geeft dat hetzelfde resultaat, omdat T1+4 overal 0 is.
+- **Types 0x14–0x1e:**
+  - Beide decoders zijn een transcriptie van RR `sub_004b88`/`sub_004228`, met dezelfde passes.
+  - De **S2+0x0e-staart** (onze T2+0x0e) leiden ze ook uit de data af en niet uit de firmware (`decoder_14._s2_tail`): "no available RR build reads it, meaning unknown". De status is bij beide gelijk: **hypothese**.
+  - Ze hebben extra checks die wij nog niet draaien, en die zijn de moeite waard om over te nemen:
+    - het eerste record is altijd expliciet;
+    - een expliciete waarde is nooit gelijk aan de vorige;
+    - de terminator is 0;
+    - S3-punten liggen binnen de bbox;
+    - namen beginnen op het begin van een string;
+    - S2+8 ligt op een recordgrens in e4.
+
+**Routering en serializer volgens OpenCarin (gelezen, niet nagekeken)**
+- **Wegnet:**
+  - Types 0x00–0x03 vormen samen de routeerbare graaf: 0x00 is het straatniveau, 0x01–0x03 zijn grovere niveaus. Grove tegels zijn op de DVD zlib en hebben S4-records van 26 bytes.
+  - 0x0e is de straatnaamdirectory: S2 wijst naar runs van S4-segmenten in 0x00, plus huisnummers.
+  - Veldbetekenissen staan in `03-road-network.md` §6.7. Bekend zijn knooppointers, volgende-segment-ringen, lengte, richting, klasse, verboden afslagen en TMC. Veel daarvan is bij hen *partial*.
+- **0x02 (zlib):**
+  - De dispatch is dezelfde als in onze lezing (`& 0xf00 == 0x200` → `sub_006ee8`). Het exacte pad voor kaartpagina's staat bij hen niet verder uitgewerkt.
+  - CF=0 en CF=2 zijn bit-voor-bit terug te schrijven, met zlib level 9 (CODEC-0026 *verified*).
+- **Serializer:** `carin/serializer/` is leeg. De encoders staan in `cf1`:
+  - `encode_type00`: de round-trip decodeert gelijk, maar de bytes zijn nooit identiek (CODEC-0027);
+  - `encode_type0E`: alleen in Python, 10 van 10;
+  - voor 0x14–0x1e is er geen encoder (CODEC-0028);
+  - `tile00.py` parset een uitgepakte 0x00-tegel en bouwt hem weer op. De docstring dient als pointercatalogus.
+- **CNI1 tegenover MK4-DVD:**
+  - Alle hardwaretests met eigen wegen, grove tegels en POI's draaiden op een **Renault CNI1 met cd 2952**: DB-REL 22, sectoren van 2048 bytes, subrevisie 8, ruwe CF=0-tegels. Daar geldt:
+    - de startknoop moet de laagste (x,y) hebben;
+    - S5 moet per niveaugroep op (x,y) gesorteerd zijn; anders crasht de unit;
+    - knoopcycli lopen met de klok mee op peiling.
+  - Op de MK4-DVD (21708/21734) is **niets op een unit getest**:
+    - de rotonde-edit op 21708 is "not run on a unit";
+    - de writer voor 21734 is "design only";
+    - er is geen brander of blanco disc.
+  - Hun stelling "voor een DVD volstaan CF=0 + CF=2" komt overeen met onze dispatch-lezing, maar is op MK4-hardware onbewezen.
+
+**Advies:** gebruik OpenCarin als **referentie en vergelijkingsorakel**, niet als upstream-basis. Behoud onze eigen tools en neem gericht over.
+- **Waarom niet als basis:**
+  - De decoders zijn op onze schijf byte-identiek, dus overstappen levert niets op.
+  - Hun repo bevat firmwarebinaries en de tekentabel. Dat botst met onze regel "geen firmwarebytes in git": een fork of vendoring zou die meenemen.
+  - Zij gebruiken externe pakketten (osmium, shapely, click); wij alleen de stdlib.
+- **Wat het overnemen waard is (met bronvermelding, MIT):**
+  - de extra orakelchecks hierboven;
+  - de pointercatalogus en schrijfregels voor 0x00 (`tile00.py`, §6.7);
+  - de veldbetekenissen van het wegnet als hypothesen om zelf tegen OSM te toetsen;
+  - later eventueel de encoderlogica (zonder `CHARMAP`).
+- **Wat wij kunnen teruggeven** (als de gebruiker dat wil):
+  - de bewezen descriptorketen (hun FW-0011);
+  - de RR-structuur van 0x0e (0x3a3c, fase 0x1d, keuze via typevlag 0x29);
+  - de volledige P6-buurtest (217.740).
+
 ## Volgende stappen
-1. Decoders voor 0x01 bij types 0x0e en 0x14–0x1e nabouwen (`db_pub` 0x3a3c/0x3c9c, 0x4b88/0x4228).
-2. Velden van lijnen/knopen (P4 +0x0a..+0x1c, P5/P6 +6/+7, P11, P13, P14) via OSM-vergelijking; nu ook op 0x01-tegels (92 % van de wegtegels).
+1. ~~0x01-decoders voor 0x0e en 0x14–0x1e~~ (klaar, `tools/dec01.py`; open: T2+0x0e).
+2. Velden van lijnen/knopen (`tools/osmcmp.py`; lengte, peiling, richting, klasse en snelheid zijn al data-bevestigd op twee tegels; nu schijfbreed en de rest: P4 +0x0a..+0x1c, P5/P6 +6/+7, P11, P13, P14) via OSM-vergelijking; nu ook op 0x01-tegels (92 % van de wegtegels).
 3. Andere lagen (types 0x04, 0x03, 0x02, 0x01, 0x06, 0x16, ...) bekijken: vermoedelijk dezelfde tegelstructuur op grotere schaal (zoomniveaus).
 4. Naamtabellen (straten/plaatsen): codering bekend voor 0x01-tegels (zie tekstblok); ook ruwe/zlib-tegels hiermee vergelijken.
 5. Voor zelf bouwen: een encoder (het omgekeerde van `tools/dec01.py`). De firmware leest ook ruwe (0x00) en zlib-pagina's (0x02), dus een eigen kaart kan zonder 0x01.

@@ -1,20 +1,23 @@
-"""Decoder voor compressie 0x01 (paginatype 0x00, wegtegels), nagebouwd naar de firmware.
+"""Decoder voor compressie 0x01, nagebouwd naar de firmware (V_2/RR, module db_pub).
 
-Bron: V_2/RR-module db_pub (0101_BMWC01S). Bij het laden van een pagina doet
-FUN_2a50 een switch op (comp & 0xf00): 0x200 -> zlib vanaf byte 8, 0x100 -> per
-paginatype een eigen bitstroomdecoder (type 0x00 -> 0x5e6c), anders kopiëren.
-Functie-adressen hieronder zijn echte ingangen (Ghidra-naam = adres + 8).
+Bij het laden van een pagina doet db_pub 0x2a48 een switch op (comp & 0xf00): 0x200 -> zlib
+vanaf byte 8, 0x100 -> per paginatype een eigen bitstroomdecoder, anders kopiëren.
+  type 0x00         -> 0x5e6c  decode0   (wegtegels; gevalideerd op alle 91.651 tegels)
+  type 0x0e         -> 0x3a3c  decode0e  (0x3c9c als typevlag 0x29 gezet is: niet in deze DB)
+  type 0x14..0x1e   -> 0x4b88  decode14  (tabeldecoder 0x4228; alleen 0x14/15/16/1c/1d/1e)
+Functie-adressen zijn echte ingangen (Ghidra-naam = adres + 8).
 
 Bitlezer (0x319c): MSB-first; read(n) geeft de volgende n bits als getal.
 W = aantal bits voor een offset binnen de uitgepakte pagina = bits(nn * blokgrootte).
 bits(n) (0x2dd4) = 1 als n == 1, anders het aantal bits van n-1.
 
-Versie (descriptor +0x14) en descriptor +0x16 staan niet in de lijst van blok 0; empirisch
-(zie notes/FORMAT.md) passen versie >= 0x1b en d16 >= 9 (P6-buuroffset 16 bits): standaard.
+Descriptor (bewezen, db_bh_read 0x2ec8/0x4198): versie = blok0[0x1a], d16 = blok0[0x22],
+recordgroottes uit de lijst (id, grootte) op blok0[0x28] (aantal blok0[0x2a]), typevlaggen
+uit de lijst op blok0[0x24] (aantal blok0[0x26]). desc() leest die uit het image.
 
-Gebruik: python3 tools/dec01.py <blok-hex> [versie] [d16]   (één pagina uitpakken)
-         python3 tools/dec01.py check [max]                 (alle 0x01-wegtegels + buurtest)"""
-import struct, sys, os
+Gebruik: python3 tools/dec01.py <blok-hex>                 (één pagina uitpakken)
+         python3 tools/dec01.py check [opties]             (zie check --help)"""
+import collections, struct, sys, os
 sys.path.insert(0, os.path.dirname(__file__))
 
 BLK = 0x200          # blokgrootte (descriptor +0x18)
@@ -63,17 +66,23 @@ def bits(n):
 
 
 class BitReader:
+    """MSB-first, als 0x319c. Leest voorbij het eind als nullen (p telt door, zodat de
+    aanroeper een overloop ziet aan p > 8 * len)."""
     def __init__(self, buf, pos):
-        self.b = buf
+        self.b = bytes(buf) + bytes(16)
+        self.n = len(buf) * 8
         self.p = pos * 8                      # bitpositie
 
     def read(self, n):
-        v = 0
-        for _ in range(n):
-            byte = self.b[self.p >> 3] if (self.p >> 3) < len(self.b) else 0
-            v = (v << 1) | ((byte >> (7 - (self.p & 7))) & 1)
-            self.p += 1
-        return v
+        if n <= 0:
+            return 0
+        p = self.p
+        q = p + n
+        self.p = q
+        if q > self.n + 64:
+            raise ValueError("bitstroom loopt ver voorbij het paginaeinde")
+        i, j = p >> 3, (q + 7) >> 3
+        return (int.from_bytes(self.b[i:j], "big") >> ((j << 3) - q)) & ((1 << n) - 1)
 
 
 def s16(v):
@@ -311,50 +320,409 @@ def strings(out, r, W):
         p += 1
 
 
-def check(maxsrc=10**9):
-    """Pak alle 0x01-wegtegels uit; tel fouten, overgebleven staart, en vergelijk P6 met
-    de exacte randknopen die buurtegels (ruw/zlib) naar die tegel opgeven (tools/diff01)."""
-    import collections
+_DESC = None
+
+
+def desc(c=None):
+    """Descriptorvelden zoals db_bh_read 0x2ec8/0x4198 ze uit de (ruwe) kop van blok 0 haalt:
+    ver = blok0[0x1a] -> desc+0x14, d16 = blok0[0x22] -> desc+0x16, blk = blok0[0x2c] -> desc+0x18
+    (alleen als ver > 0x18, anders 0x800), sz[id] = grootte uit de lijst op blok0[0x28]
+    (blok0[0x2a] paren, alleen id < 0x97) -> desc+0x1e+2*id, flag[id] uit de lijst op
+    blok0[0x24] (blok0[0x26] ids, alleen id < 0x2d) -> desc+0x16a+id."""
+    global _DESC
+    if _DESC is None:
+        if c is None:
+            from cpr import CPR
+            c = CPR()
+        d = c.read(0, 0x400)
+        H = lambda o: struct.unpack_from(">H", d, o)[0]
+        ver = H(0x1a)
+        sz = collections.defaultdict(int)
+        for i in range(H(0x2a)):
+            k, v = struct.unpack_from(">HH", d, H(0x28) + 4 * i)
+            if k < 0x97:
+                sz[k] = v
+        flag = [0] * 0x2d
+        for i in range(H(0x26)):
+            k = H(H(0x24) + 2 * i)
+            if k < 0x2d:
+                flag[k] = 1
+        blk = (H(0x2c) or 0x800) if ver > 0x18 else 0x800
+        _DESC = dict(ver=ver, d16=H(0x22), blk=blk, sz=sz, flag=flag)
+    return _DESC
+
+
+class _Page:
+    """Gemeenschappelijk deel van de decoders: uitvoerbuffer, letterlijke kop, bitlezer."""
+    def __init__(self, src, hdr):
+        comp = struct.unpack_from(">H", src, 6)[0]
+        self.src = src
+        self.out = bytearray((comp & 0x7f) * BLK)
+        self.W = bits((comp & 0x7f) * BLK)
+        self.cur = 0
+        self.lit(0, hdr)
+        self.P = [struct.unpack_from(">HH", self.out, 8 + 4 * k) for k in range((hdr - 8) // 4)]
+
+    def lit(self, dst, n):                       # COPYBYTES (0x2e0c)
+        if dst is not None:
+            self.out[dst:dst + n] = self.src[self.cur:self.cur + n]
+        v = self.src[self.cur:self.cur + n]
+        self.cur += n
+        return v
+
+    def start(self):                             # BR_INIT (0x3144)
+        self.br = BitReader(self.src, self.cur)
+        self.r = self.br.read
+
+    def u16(self, o):
+        return struct.unpack_from(">H", self.out, o)[0]
+
+    def put16(self, o, v):
+        struct.pack_into(">H", self.out, o, v & 0xffff)
+
+    def put32(self, o, v):
+        struct.pack_into(">I", self.out, o, v & 0xffffffff)
+
+    def recs(self, k, size, extra=0):
+        off, n = self.P[k]
+        if not n:                                # de firmware slaat een lege tabel helemaal over
+            return []
+        return [off + size * i for i in range(n + extra)]
+
+    def info(self):
+        return dict(W=self.W, bitstart=self.cur * 8, bitend=self.br.p)
+
+
+def decode0e(src, D=None):
+    """Type 0x0e (db_pub 0x3a3c met tabeldecoder 0x32c0; Ghidra crasht op 0x32c0, dit volgt
+    de assembly). Kop sz[0x2b] letterlijk, dan u16 n, een letterlijke opzoektabel van n x 12
+    bytes (blijft in de bron, wordt per record gekopieerd), 2 breedtebytes, dan de bitstroom:
+    T0 (mode 0x69), T1 (0x94, fase 0x1c), T2 (0x95), tekstblok, [versie > 0x1c: T1 fase 0x1d]."""
+    D = D or desc()
+    sz = D["sz"]
+    if D["flag"][0x29]:
+        raise NotImplementedError("type 0x0e met typevlag 0x29 (db_pub 0x3c9c) niet nagebouwd")
+    pg = _Page(src, sz[0x2b])
+    P, W = pg.P, pg.W
+    w11 = bits(P[2][1])                          # gp-0x6c14 = bits(aantal T2)
+    w09 = bits(P[1][1])                          # gp-0x6c0c = bits(aantal T1)
+    n = struct.unpack(">H", pg.lit(None, 2))[0]
+    tab = pg.lit(None, 12 * n)                   # 0x2ea0: pointer in de bron, n*12 overslaan
+    w1d = bits(n)
+    w2c, w2b = pg.lit(None, 2)
+    pg.start()
+    r, out = pg.r, pg.out
+    # T0, mode 0x69 (8 B)
+    prev = None
+    for o in pg.recs(0, sz[0x2d]):
+        pg.put16(o, r(W))
+        out[o + 2] = (r(2) + (r(1) << 4)) & 0xff
+        if r(1):
+            out[o + 3] = r(3)
+            pg.put16(o + 4, r(W))
+        else:
+            out[o + 3:o + 6] = out[prev + 3:prev + 6]
+        pg.put16(o + 6, P[1][0] + r(w09) * sz[0x41])
+        prev = o
+    # T1, mode 0x94, fase 0x1c (6 B)
+    for o in pg.recs(1, sz[0x41]):
+        pg.put16(o, P[2][0] + r(w11) * sz[0x42])
+        out[o + 2] = (r(w11) + 2) & 0xff if r(1) else 1
+        out[o + 3] = r(1)
+    # T2, mode 0x95 (0x18 B)
+    for o in pg.recs(2, sz[0x42]):
+        v = r(w1d)
+        e = tab[12 * v:12 * v + 12]
+        if len(e) < 12:
+            raise ValueError("T2-index buiten de opzoektabel")
+        out[o:o + 8] = e[:8]
+        out[o + 0x10:o + 0x14] = e[8:]
+        if r(1):
+            for f in (8, 0xa, 0xc, 0xe):
+                pg.put16(o + f, r(16) if r(1) else r(w2c))
+        else:
+            for f in (8, 0xa, 0xc, 0xe):
+                pg.put16(o + f, 0x7fff)
+        pg.put16(o + 0x14, r(13 if D["d16"] < 9 else 15) << 1)
+        pg.put16(o + 0x16, r(w2b))
+    strings(out, r, W)
+    if D["ver"] > 0x1c:
+        for o in pg.recs(1, sz[0x41]):           # T1, fase 0x1d
+            pg.put16(o + 4, r(16))
+    return out, pg.info()
+
+
+def decode14(src, D=None, ext=False):
+    """Types 0x14, 0x15, 0x16, 0x1c, 0x1d, 0x1e (db_pub 0x4b88, tabeldecoder 0x4228; de fase is
+    het 5e argument op 8(sp): 0xe, 0x14 of 0x17). Kop sz[0x3d] letterlijk, 4 breedtebytes,
+    dan de bitstroom. T0/T1/T2 hebben aantal+1 records (sentinel).
+    ext=True: lees ook het deel ná de laatste V32-read (NIET in de firmware; hypothese, zie
+    notes/FORMAT.md): per T2-record (zonder sentinel) vlag 0 = vorige waarde, 1 = read(16),
+    in T2+0x0e. info['bitend_fw'] = eind volgens de firmware."""
+    D = D or desc()
+    sz = D["sz"]
+    pg = _Page(src, sz[0x3d])
+    P, W = pg.P, pg.W
+    w05 = bits(P[3][1] + 1)                      # gp-0x6c08
+    w04, w03, w02, _w01 = pg.lit(None, 4)        # gp-0x6c04..-0x6c01
+    pg.start()
+    r, out = pg.r, pg.out
+    T = 8
+    flag30 = pg.u16(T + sz[0x3f] + 0x10)         # kop+0x30: 0 -> T3 = 2 x u32, anders u16 x/y
+    s3 = 4 if flag30 else 8
+    wt = {}
+
+    def tab(k, size, mode, phase):
+        extra = 1 if mode in (0x7f, 0x80, 0x81) else 0
+        prev = None
+        for o in pg.recs(k, size, extra):
+            if mode == 0x80:
+                out[o] = r(7); out[o + 1] = r(1)
+                pg.put16(o + 2, r(W - 1) << 1)
+            elif mode in (0x7f, 0x81) and phase == 0xe:
+                pg.put16(o, r(W))
+                pg.put16(o + 2, pg.u16(T + 0xc) + r(w05) * s3)
+                pg.put32(o + 4, r(w03 if mode == 0x7f else w04) if r(1) == 0 else r(32))
+                if mode == 0x7f:
+                    pg.put32(o + 8, r(32)); pg.put32(o + 0xc, r(32))
+            elif mode == 0x7f and phase == 0x14:
+                pg.put16(o + 0x10, r(W - 1) << 1)
+                r(16 if r(1) else wt[0])         # gelezen en weggegooid (ook in de assembly)
+            elif mode == 0x7f and phase == 0x17:
+                pg.put16(o + 0x12, r(W - 1) << 1)
+            elif mode == 0x81 and phase == 0x14:
+                pg.put16(o + 8, r(W - 1) << 1)
+                pg.put16(o + 0xa, r(wt[1]) if r(1) == 0 else r(16))
+            elif mode == 0x81 and phase == 0x17:
+                pg.put16(o + 0xc, r(W - 1) << 1)
+            elif mode == 0x17 and phase == 0x14:
+                for f, w in ((0, wt[2]), (2, wt[3]), (4, wt[4])):
+                    pg.put16(o + f, r(w) if r(1) == 0 else r(16))
+            elif mode == 0x10 and phase == 0x17:
+                pg.put16(o, (r(W) if r(1) else pg.u16(prev)))
+                out[o + 2] = r(8) if r(1) else out[prev + 2]
+                out[o + 3] = r(5) if r(1) else out[prev + 3]
+            elif mode == 0xae:
+                pg.put32(o, r(32)); pg.put32(o + 4, r(32))
+            elif mode == 0xac:
+                if prev is None:
+                    pg.put16(o, r(16)); pg.put16(o + 2, r(16))
+                else:
+                    for f in (0, 2):
+                        if r(1) == 0:
+                            pg.put16(o + f, pg.u16(prev + f) + r(w02))
+                        elif r(1) == 0:
+                            pg.put16(o + f, pg.u16(prev + f) - r(w02))
+                        else:
+                            pg.put16(o + f, r(16))
+            prev = o
+
+    tab(0, sz[0x3b], 0x80, 0xe)
+    tab(1, sz[0x3a], 0x7f, 0xe)
+    tab(2, sz[0x3c], 0x81, 0xe)
+    tab(3, s3, 0xac if flag30 else 0xae, 0xe)
+    strings(out, r, W)
+    if D["ver"] > 0x13:
+        for i in range(5):
+            wt[i] = r(8)                         # gp-0x6c00..-0x6bfc
+        tab(4, sz[0x15], 0x17, 0x14)
+        tab(1, sz[0x3a], 0x7f, 0x14)
+        tab(2, sz[0x3c], 0x81, 0x14)
+    if D["ver"] > 0x16:
+        tab(5, sz[0x59], 0x10, 0x17)
+        tab(1, sz[0x3a], 0x7f, 0x17)
+        tab(2, sz[0x3c], 0x81, 0x17)
+        if r(1):
+            strings(out, r, W)
+        if r(1):
+            strings(out, r, W)
+    info = pg.info()
+    info["bitend_fw"] = info["bitend"]
+    if ext and P[2][1] and tail(src, pg.br.p) == "data":
+        v = 0
+        for o in pg.recs(2, sz[0x3c]):
+            if r(1):
+                v = r(16)
+            pg.put16(o + 0x0e, v)
+        info["bitend"] = pg.br.p
+    return out, info
+
+
+def decode(src, ext=False):
+    """Pak een 0x01-pagina uit naar haar type. Geeft (bytearray, info)."""
+    ty = struct.unpack_from(">H", src, 4)[0]
+    if ty == 0:
+        D = desc()
+        return decode0(src, D["ver"], D["d16"])
+    if ty == 0x0e:
+        return decode0e(src)
+    if ty in (0x14, 0x15, 0x16, 0x1c, 0x1d, 0x1e):
+        return decode14(src, ext=ext)
+    raise NotImplementedError(f"geen 0x01-decoder voor type {ty:#x} (firmware vult met nullen)")
+
+
+TYPES01 = (0x00, 0x0e, 0x14, 0x15, 0x16, 0x1c, 0x1d, 0x1e)
+
+
+def tail(raw, end):
+    """Wat er na de laatste gelezen bit in de bron staat: 'nul', 'stop1' (een 1 en dan
+    nullen) of 'data'."""
+    tot = len(raw) * 8
+    if end >= tot:
+        return "nul" if end == tot else "overloop"
+    v = int.from_bytes(raw, "big") & ((1 << (tot - end)) - 1)
+    if v == 0:
+        return "nul"
+    return "stop1" if v == 1 << (tot - end - 1) else "data"
+
+
+def invariants(ty, u, D=None):
+    """Interne consistentie van een uitgepakte pagina (geldt ook voor ruwe/zlib-pagina's van
+    hetzelfde type; zie check --raw). Geeft een lijst foutcodes (leeg = goed)."""
+    D = D or desc()
+    sz = D["sz"]
+    H = lambda o: struct.unpack_from(">H", u, o)[0]
+    P = [(H(8 + 4 * k), H(10 + 4 * k)) for k in range(6)]
+    err = []
+    if ty == 0x0e:
+        (o0, n0), (o1, n1), (o2, n2) = P[:3]
+        # T1: (u16 T2-offset, u8 aantal) = bereiken in T2: uitgelijnd, niet-dalend, zonder
+        # gaten (bereiken mogen in elkaar liggen) en samen precies heel T2
+        end2, top, prev = o2 + n2 * sz[0x42], o2, o2
+        for i in range(n1):
+            r = o1 + 6 * i
+            v, e = H(r), H(r) + u[r + 2] * sz[0x42]
+            if not (prev <= v <= top and (v - o2) % sz[0x42] == 0 and e <= end2):
+                err.append("T1-bereik"); break
+            prev, top = v, max(top, e)
+        else:
+            if n1 and top != end2:
+                err.append("T1-dekking")
+        for i in range(n0):                      # T0+6 -> T1-record
+            v = H(o0 + 8 * i + 6)
+            if not (o1 <= v < o1 + 6 * n1 and (v - o1) % 6 == 0):
+                err.append("T0->T1"); break
+    else:
+        (o1, n1), (o2, n2), (o3, n3) = P[1:4]
+        s3 = 4 if H(8 + sz[0x3f] + 0x10) else 8
+        for o, n, sz_ in ((o1, n1, sz[0x3a]), (o2, n2, sz[0x3c])):
+            last = o3
+            for i in range(n + 1 if n else 0):   # +2 -> T3, niet-dalend, incl. sentinel
+                v = H(o + sz_ * i + 2)
+                if not (o3 <= v <= o3 + s3 * n3 and (v - o3) % s3 == 0 and v >= last):
+                    err.append("T%d->T3" % (1 if o == o1 else 2)); break
+                last = v
+        if D["ver"] > 0x16 and P[5][1] and n1:   # T1+0x12 -> T5
+            o5, n5 = P[5]
+            for i in range(n1):
+                v = H(o1 + sz[0x3a] * i + 0x12)   # < kopgrootte (gezien: 4) = geen verwijzing
+                if not (v < sz[0x3d] or (o5 <= v <= o5 + 4 * n5 and (v - o5) % 4 == 0)):
+                    err.append("T1->T5"); break
+    return err
+
+
+def p6_check(c, byblk, blk, u, st):
+    """Snelle buurtest voor een uitgepakte type-0-tegel: volg de eigen P6-verwijzingen
+    (buurpagina, offset) en vergelijk de globale coördinaat met het P6-record daar."""
+    from page0 import Page0, load
+    p = Page0(bytes(u))
+    off, n = p.tab[6]
+    for i in range(n):
+        x, y, _, nb, o = struct.unpack_from(">HHIIH", u, off + 16 * i)
+        tb = (nb & 0x3fffff00) >> 8 | (nb >> 30) << 22
+        t = byblk.get(tb)
+        if not t or t[1] != 0:
+            st["p6_buur_onbekend"] += 1
+            continue
+        q = Page0(load(c, t[0], t[3], t[2]))
+        if not (q.tab[6][0] <= o < q.tab[6][0] + 16 * q.tab[6][1]):
+            st["p6_fout"] += 1
+            continue
+        qx, qy = struct.unpack_from(">HH", q.u, o)
+        ok = (p.bbox[0] + 64 * x, p.bbox[1] + 64 * y) == (q.bbox[0] + 64 * qx, q.bbox[1] + 64 * qy)
+        st[("p6_goed_" if ok else "p6_fout_") + ("01" if t[2] >> 8 == 1 else "ruw/zlib")] += 1
+
+
+def check(types=TYPES01, limit=None, sample=None, seed=1, p6=True, raw=False, verbose=False):
+    """Pak 0x01-pagina's uit en tel: uitzonderingen, overloop, waar de stroom eindigt, wat er
+    na de laatste bit staat, de interne invarianten en (type 0) de buurtest via P6.
+    raw=True: draai alleen de invarianten op ruwe/zlib-pagina's (controle van de invarianten)."""
+    import random, time, zlib
     from cpr import CPR
     from walk import load as load_idx
-    from page0 import Page0
-    import diff01
     c = CPR()
-    t0, exp = diff01.collect(c, load_idx(), maxsrc)
-    st = collections.Counter()
-    for blk, (b, ty, comp, n) in t0.items():
-        if comp >> 8 != 1:
-            continue
-        raw = c.read(b * 512, n * 512)
-        try:
-            out, info = decode0(raw)
-        except Exception as e:
-            st["uitzondering"] += 1
-            continue
-        st["tegels"] += 1
-        used = (info["bitend"] + 7) // 8
-        rest = len(raw) - used
-        st["staart<512" if 0 <= rest < 512 else "staart<1024" if 0 <= rest < 1024 else "staart_anders"] += 1
-        st["staart_nul" if not any(raw[used:]) else "staart_niet_nul"] += 1
-        p = Page0(bytes(out))
-        x0, y0 = p.bbox[:2]
-        for e in exp.get(blk, ()):
-            x, y = struct.unpack_from(">HH", out, e["p6off"])
-            st["p6_goed" if (x0 + x * 64, y0 + y * 64) == (e["gx"], e["gy"]) else "p6_fout"] += 1
-    return st
+    D = desc(c)
+    idx = load_idx()
+    byblk = {r[0]: r for r in idx}
+    res = {}
+    for ty in types:
+        t0 = time.time()
+        L = [r for r in idx if r[1] == ty and ((r[2] >> 8 != 1) if raw else (r[2] >> 8 == 1))]
+        if sample:
+            L = random.Random(seed).sample(L, min(sample, len(L)))
+        if limit:
+            L = L[:limit]
+        st = collections.Counter()
+        for b, _, comp, n in L:
+            src = c.read(b * 512, n * 512)
+            st["paginas"] += 1
+            if raw:
+                u = src[:8] + zlib.decompress(src[8:]) if comp >> 8 == 2 else src
+                for e in invariants(ty, u, D) if ty else ():
+                    st["inv_" + e] += 1
+                continue
+            try:
+                u, info = decode(src, ext=True)
+            except Exception as e:
+                st["uitzondering"] += 1
+                if verbose:
+                    print(f"  {b:#x}: {e}")
+                continue
+            end = info["bitend"]
+            st["eind_laatste_blok" if len(src) * 8 - end < 8 * BLK else "eind_eerder"] += 1
+            if "bitend_fw" in info and info["bitend_fw"] != end:
+                st["fw_staart_data+ext"] += 1   # V32 stopt eerder; T2+0x0e-hypothese leest de rest
+            st["staart_" + tail(src, end)] += 1
+            if ty:
+                errs = invariants(ty, u, D)
+                for e in errs:
+                    st["inv_" + e] += 1
+                if not errs:
+                    st["inv_goed"] += 1
+            elif p6:
+                p6_check(c, byblk, b, u, st)
+        st["seconden"] = round(time.time() - t0, 1)
+        res[ty] = st
+        print(f"type {ty:#04x}: {dict(st)}", flush=True)
+    return res
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "check":
-        print(dict(check(int(sys.argv[2]) if len(sys.argv) > 2 else 10**9)))
+    if len(sys.argv) > 1 and sys.argv[1] == "check":
+        import argparse
+        ap = argparse.ArgumentParser(prog="dec01.py check", description=(
+            "Controleer de 0x01-decoders. Snel: --sample 200 (~1,5 min voor alle types, "
+            "waarvan ~85 s buurtest type 0). Alle pagina's: --no-p6 (~15 min, waarvan type 0 ~14,7 min); de volledige "
+            "buurtest voor type 0 duurt uren, gebruik daarvoor --sample."))
+        ap.add_argument("--types", default=",".join("%x" % t for t in TYPES01),
+                        help="paginatypes, hex, kommagescheiden (standaard alle 0x01-types)")
+        ap.add_argument("--limit", type=int, help="hoogstens N pagina's per type (de eerste N)")
+        ap.add_argument("--sample", type=int, help="N willekeurige pagina's per type (vaste seed)")
+        ap.add_argument("--seed", type=int, default=1)
+        ap.add_argument("--no-p6", action="store_true", help="buurtest voor type 0 overslaan")
+        ap.add_argument("--raw", action="store_true",
+                        help="invarianten op ruwe/zlib-pagina's draaien (controle van de test zelf)")
+        ap.add_argument("-v", action="store_true", help="uitzonderingen per pagina tonen")
+        a = ap.parse_args(sys.argv[2:])
+        check(tuple(int(t, 16) for t in a.types.split(",")), a.limit, a.sample, a.seed,
+              not a.no_p6, a.raw, a.v)
         sys.exit()
     from cpr import CPR
     from walk import load as load_idx
     c = CPR()
     blk = int(sys.argv[1], 16)
-    ver = int(sys.argv[2], 0) if len(sys.argv) > 2 else 0x1b
-    d16 = int(sys.argv[3], 0) if len(sys.argv) > 3 else 9
     rec = [x for x in load_idx() if x[0] == blk][0]
     raw = c.read(blk * 512, rec[3] * 512)
-    out, info = decode0(raw, ver, d16)
-    print(info, "bytes gebruikt:", (info["bitend"] + 7) // 8, "van", len(raw))
+    out, info = decode(raw, ext=True)
+    print(info, "bytes gebruikt:", (info["bitend"] + 7) // 8, "van", len(raw),
+          "staart:", tail(raw, info["bitend"]))

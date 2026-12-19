@@ -14,17 +14,16 @@ De volledige formaatbeschrijving staat in [notes/FORMAT.md](notes/FORMAT.md), me
   - `0x01nn`: eigen bitstroomcodering per paginatype.
 - **Coördinaten:** `lon = gx·180e-9 − 30`, `lat = gy·180e-9`, gecontroleerd tegen OSM. Wegtegels gebruiken lokale u16-coördinaten in eenheden van 64.
 - **Wegtegels (type 0x00):** de tabelindeling (lijnen, knopen, randknopen, vertices, strings) is bekend, net als de polylijnen.
-- **Decoder voor compressie 0x01 bij wegtegels:**
-  - Nagebouwd uit de firmware (`db_pub`).
-  - Alle 91.651 tegels pakken zonder fout uit.
-  - 217.740 van de 217.740 randknopen kloppen met de buurtegels.
+- **Decoder voor compressie 0x01, alle types die het gebruiken** (nagebouwd uit de firmware, `db_pub`):
+  - Wegtegels (type 0x00): alle 91.651 tegels pakken zonder fout uit, en 217.740 van de 217.740 randknopen kloppen met de buurtegels.
+  - Types 0x0e en 0x14–0x1e (samen 14.867 pagina's): alle pagina's pakken zonder fout uit en voldoen aan de verwijzingsinvarianten die ook op alle ruwe/zlib-pagina's van die types gelden.
+- **Descriptor:** versie, recordgroottes en typevlaggen komen uit de kop van blok 0 (`db_bh_read` bouwt er het bestand `db_info` van). Hier versie 0x22, dus alle versietakken van de decoders zijn actief.
 - **Firmware:** de MK4 draait `V_2/RR` (OS-9000, MIPS big-endian). De paginalader met de dispatch op het compressieveld zit in `db_pub`.
 
 **Nog open**
-- **0x01-decoders voor de andere types:** die voor types 0x0e en 0x14–0x1e (samen ~15.000 pagina's) zijn gevonden, maar nog niet nagebouwd.
+- **Staartveld bij types 0x14–0x1e:** na de laatste read van de firmware staat vaak nog data. Vermoedelijk is dat veld T2+0x0e van een nieuwere formaatversie; de firmware slaat het over.
 - **Velden:** de betekenis van de meeste velden in lijnen en knopen (wegklasse, richting, snelheid, naamverwijzing).
 - **Overige lagen:** andere lagen en zoomniveaus, plus de indexpagina's.
-- **Descriptor:** waar de firmware de versie en descriptor+0x16 vandaan haalt. Die waarden zijn nu empirisch bepaald.
 - **Ghidra:** sommige functies decompileren nog niet. In `db_con` laten er 8 de decompiler crashen. In `dbpa` falen er 11: 3 met een sprong naar een delay slot die nog niet herschreven kan worden, en 8 crashes.
 - **Encoder:** een encoder om zelf kaarten te bouwen bestaat nog niet. De firmware leest ook ruwe en zlib-pagina's, dus 0x01 is daarvoor niet nodig.
 
@@ -35,8 +34,10 @@ De volledige formaatbeschrijving staat in [notes/FORMAT.md](notes/FORMAT.md), me
 | `cpr.py` | De database direct uit het disc-image lezen (`CPR().read`, `.page(ptr)`). |
 | `walk.py` | Pagina-walker die alle pagina's indexeert in `work/pages.idx` en per type telt. |
 | `page0.py` | Parser voor wegtegels type 0x00 (ruw, zlib en 0x01): tabellen, box en polylijnen. |
-| `dec01.py` | Decoder voor compressie 0x01 bij wegtegels. `dec01.py <blok-hex>` pakt één pagina uit, `dec01.py check` test alle tegels (~30 min). |
-| `diff01.py` | Leidt per 0x01-tegel de exacte verwachte randknopen af uit de buurtegels (testorakel). |
+| `dec01.py` | Decoder voor compressie 0x01 (types 0x00, 0x0e, 0x14–0x1e). `dec01.py <blok-hex>` pakt één pagina uit. `dec01.py check --sample 200` is een snelle controle (~1,5 min, waarvan ~85 s voor de buurtest van type 0); zonder opties worden alle pagina's gecontroleerd. Zie `check --help`. |
+| `cmp_opencarin.py` | Vergelijkt `dec01.py` byte voor byte met de CF=1-decoders van OpenCarin (kloon buiten git in `work/opencarin`; niets daarvan zit in deze repo). |
+| `osmcmp.py` | Vergelijkt de wegen van één wegtegel met OpenStreetMap (Overpass, cache in `work/osm/`): kruistabellen per veld en GeoJSON-lagen. `osmcmp.py 52.0907 5.1214`. |
+| `diff01.py` | Leidt per 0x01-tegel de exacte verwachte randknopen af uit alle ruwe/zlib-buurtegels (het oorspronkelijke testorakel; traag). |
 | `mipsfix.py` | Maakt een kopie van een firmwaremodule leesbaar voor Ghidra: drie-operand-`mult` → `mul`, en met `--ds` sprongen naar delay slots herschrijven. Elke patch komt in `<uitvoer>.log`. |
 | `os9mod.py` | Splitst een OS-9000-bestand in losse modules. |
 | `os9calls.py` | Aanroepgraaf uit ruwe modulebytes (gp/s8-aanroepen en `bal`). |

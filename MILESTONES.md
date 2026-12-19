@@ -1,0 +1,49 @@
+# MK4-Nav (`mk4-nav`) — Milestones & Status
+
+Regels: geen firmwarebytes in Git (ook geen nieuwe in commits), `3bc4553` ongemoeid laten, en bij elke run expliciet scheiden wat **bewezen** is vs. **hypothese**.
+
+## Overzicht per fase
+
+| Fase | Onderwerp | Status | Bewijs / Kern | Nog open |
+| :--- | :--- | :--- | :--- | :--- |
+| M1 | Firmware-fixes & Ghidra-basis | Gedeeltelijk klaar | `mipsfix.py` (`mult`/`multu` + `--ds` met `.log`), `os9calls.py` (`bal`), `db_con` `0x4424`/`0x6148` decompileren | Crashes in `db_con` (8) en `dbpa` (8/11 mislukt); `navboot`, `gsw_tools`, `ssw_tools`, `0102`, `BMWM01S` |
+| M2 | Dispatch & cache-architectuur | Gedeeltelijk klaar | `db_pub` (`0x2a48`) dispatch op `comp & 0xf00` (`0x200` zlib, `0x100` bitstroom, anders copy) | Exacte `0x02` (zlib)-aanroeppad voor kaartpagina's |
+| M3 | Plaats- & coördinatenlogica | Klaar (basis) | `(blok << 8) \| n`, `DB_1` op `2^31`, `P6`-koppeling, 217.740 randknopen kloppen; descriptor bewezen uit blok 0: versie = `blok0[0x1a]` (0x22), d16 = `blok0[0x22]` (0x60), groottes/typevlaggen (`db_bh_read` 0x2ec8/0x4198 → `db_info` → `db_con` → `db_pub`) | Betekenis van `blok0[0x22]` (hypothese: subversie) |
+| M4 | Compressie `0x01` (type `0x00`) | Klaar | 91.651/91.651 wegtegels uitgepakt (`16c3a24`), `0x74`/`0x75`, staarten verklaard als `1`-bit + nul-opvulling; snelle bitlezer (300/300 byte-identiek) en `check --sample/--limit/--types` (lokale P6-buurtest: 8.229/8.229 in steekproef 200) | — |
+| M5 | Repo-hygiëne & docs | Bijna klaar | Tekentabel uit code/docs (`36b8ef9`), leest lokaal uit `db_pub`, `README.md` aanwezig | Tabel zit nog in historie van `16c3a24` (nog niet pushen) |
+| M6 | Rest-types `0x0e` en `0x14–0x1e` | Klaar (hypothese open) | `decode0e` (0x3a3c + 0x32c0 uit asm) 642/642, `decode14` (0x4b88 + 0x4228, fase = 5e arg op 8(sp)) 14.225/14.225: geen fout, verwijzingsinvarianten goed (ook op alle 86.936 ruwe/zlib-pagina's) | Staart na V32-einde bij 0x14–0x1e: vermoedelijk T2+0x0e (nieuwere formaatversie), 7.634/7.634 consistent, niet bewezen |
+| M7 | Round-trip & OSM-export | Gestart | `tools/osmcmp.py`: tegel ↔ OSM (Overpass), op 2 tegels data-bevestigd: P4 +0x0c lengte (m), +0x0e peiling, +0x0b rijrichting, +0x10 klasse (= P3-groep, 1.073/1.073), +0x0a snelheidscategorie; OpenCarin heeft schrijfregels/encoders, maar alleen op een CNI1 (cd 2952) getest, niet op een MK4-DVD | Verliesvrije heropbouw, in-place patchtest in NavX Tools, OSM-exporter |
+| M8 | Vergelijking OpenCarin | Klaar | `work/opencarin` (`5509b30`, buiten git); `tools/cmp_opencarin.py`: CF=1-uitvoer byte-identiek op deze schijf (0x0e en 0x14–0x1e 14.867/14.867, 0x00 steekproef 50/50); wij sluiten hun FW-0011 (descriptorketen) en de RR-0x0e-variant | Advies: referentie/orakel, eigen tools behouden, gerichte overnames (orakelchecks, pointercatalogus, schrijfregels) |
+
+## Gedetailleerde checklist voor Claude
+
+### Al gedaan
+- [x] `tools/mipsfix.py` uitgebreid met `--ds` en `.log`-uitvoer (zonder originele modules te overschrijven).
+- [x] `tools/os9calls.py` gerepareerd voor `bal`-aanroepen.
+- [x] `db_pub` (`0x2a48`) dispatch uit ruwe disassembly gehaald en eerdere foutieve notitie gecorrigeerd.
+- [x] `tools/dec01.py` gevalideerd op alle 91.651 wegtegels en 217.740 randknopen (`16c3a24`).
+- [x] `tools/page0.py` gekoppeld aan automatische `0x01`-lezers.
+- [x] Tekentabel verwijderd uit actieve code en `notes/FORMAT.md`; dynamisch uitlezen via `MK4_DB_PUB` (`36b8ef9`).
+- [x] `README.md` aangemaakt met status, scripts en lokale `V_2/RR/`-vereisten.
+
+### Nog te doen / lopend
+- [ ] Beschikbaarheid van `16c3a24`-blobs in git-historie afhandelen vóór een eventuele publieke push (schone export / aparte remote).
+- [x] Snelle `--sample` / `--limit` / `--types` optie in `tools/dec01.py`, snellere bitlezer getest tegen referentie (300/300).
+- [x] Descriptorvelden geverifieerd in de `V_2/RR/`-disasm: versie = `blok0[0x1a]`, d16 = `blok0[0x22]` (`db_bh_read`; `db_info`).
+- [x] Decoders voor `0x01` bij types `0x0e` en `0x14–0x1e` nagebouwd en op alle pagina's gevalideerd.
+- [ ] Staartveld bij `0x14–0x1e` (hypothese T2+0x0e) bevestigen, bijv. via een nieuwere firmware of vergelijking met dezelfde pagina in een andere kaartversie.
+- [x] OpenCarin gekloond en vergeleken (`tools/cmp_opencarin.py`, notes/FORMAT.md "Vergelijking met OpenCarin"); geen bestanden of firmwarebytes overgenomen.
+- [ ] Orakelchecks uit OpenCarin overnemen in `dec01.invariants` (S2+0x0e: eerste record expliciet, nooit gelijk aan vorige, terminator 0; S3 binnen bbox; namen op stringbegin; S2+8 op e4-grens).
+- [x] Eerste OSM-vergelijking (`tools/osmcmp.py`, Utrecht en Oudenrijn).
+- [ ] OSM-vergelijking schijfbreed (veel tegels, ook buiten NL) en namen/bruggen/kruisingstypes uitzoeken.
+- [ ] Eerste schrijftest voor de NavX-emulator: één tegel aanpassen en als CF=2 terugzetten.
+- [ ] `0x02` (zlib)-pad voor kaartpagina's lokaliseren.
+- [ ] Round-trip-test bouwen en eerste kleine patch in NavX Tools verifiëren.
+
+## Update-instructie voor Claude
+Bij elke commit die de status wijzigt:
+1. Vink voltooide items aan en vul ontbrekende bewijzen/commits in de tabel in.
+2. Verplaats aannames pas naar **Bewezen** als er een reproduceerbare check of xref tegenstaat.
+3. Laat `3bc4553` ongemoeid en noteer eventuele nieuwe crashes in `db_con`/`dbpa`.
+
+Nieuw gedecompileerd (na `mipsfix.py --ds`): `db_bh_read` en `dbd`, geen nieuwe crashes in `db_con`/`dbpa`.
