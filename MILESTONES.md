@@ -50,7 +50,9 @@ Regels: geen firmwarebytes in Git (ook geen nieuwe in commits), `3bc4553` ongemo
 - [x] `tools/tile0lay.py`: pointercatalogus op onze schijf getoetst (1.672.567/1.672.569), herbouw round-trip 2.301/2.301 byte-identiek.
 - [x] `tools/xref0.py`: alle externe verwijzingen naar een wegtegel (0x04, 0x0e, 0x10, 0x17, buren).
 - [x] Test D gebouwd (`tools/osminject.py`): Am Kellerkopf (0x599d56) met 258 m uit OSM verlengd als nieuw segment + knoop; 31 pagina's (incl. in-place 16-bit-patch in een CF=1-buur), validatie voor/na schrijven geslaagd; `work/img/test_d_kellerkopf.iso`.
-- [ ] Test D in de emulator: nieuw stuk getekend? Route naar het nieuwe doodlopende eind?
+- [x] Test D2 gebouwd: OSM-serviceweg (klasse 6, 71 m) vlak bij de startpositie in `0x599d2f`; `work/img/test_d2_service.iso`.
+- [ ] Test D in de emulator (positie invoeren: Aßlar, Am Kellerkopf): nieuw stuk getekend? Route naar het nieuwe doodlopende eind?
+- [ ] Test D2 in de emulator: serviceweg ten noorden van de auto getekend?
 - [ ] 7 R1-uitzonderingen en 2 P5-klokuitzonderingen bekijken.
 - [ ] `0x02` (zlib)-pad voor kaartpagina's lokaliseren.
 - [ ] Round-trip-test bouwen en eerste kleine patch in NavX Tools verifiëren.

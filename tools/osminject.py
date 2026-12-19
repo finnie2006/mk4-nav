@@ -78,7 +78,7 @@ def segrec_fields(u, s):
     return bytes(r)
 
 
-def plan(t, w, node, lay):
+def plan(t, w, node, lay, sjabloon=None):
     """Bouw de invoegingen. Geeft dict met alles wat de herbouw en de controle nodig hebben."""
     if not t.is5(node):
         die(f"knoop {node:#x} is geen lokale P5-knoop")
@@ -117,6 +117,10 @@ def plan(t, w, node, lay):
     for s, _ in at:                                    # liefst een segment met dezelfde naam
         if (t.name(s) or "").lower() == (w["tags"].get("name") or "").lower().replace("-", " ").replace("ß", "ss"):
             tpl = s
+    if sjabloon is not None:                           # expliciet voorbeeldsegment (bijv. een servicepad)
+        if not t.p4 <= sjabloon < t.p4 + 32 * t.n4 or (sjabloon - t.p4) % 32:
+            die(f"{sjabloon:#x} is geen S4-record")
+        tpl = sjabloon
     g = t.cls(tpl)
     fl_a = t.h(node + 6)
     lo_cls = min(t.cls(s) for s, _ in at)
@@ -219,6 +223,7 @@ def main():
     ap.add_argument("--src", default=cpr.IMG)
     ap.add_argument("--out")
     ap.add_argument("--xref", help="JSON van tools/xref0.py (anders work/ref/xref_<blk>*.json)")
+    ap.add_argument("--sjabloon", help="S4-offset (hex) van het voorbeeldsegment; standaard een segment aan --knoop")
     ap.add_argument("--dry", action="store_true")
     a = ap.parse_args()
     blk, node = int(a.blk, 16), int(a.knoop, 16)
@@ -230,7 +235,7 @@ def main():
     if e0:
         die(f"de brontegel haalt de validatie zelf niet: {e0[:3]}")
     w = osm_way(blk, t, a.way)
-    P = plan(t, w, node, lay)
+    P = plan(t, w, node, lay, int(a.sjabloon, 16) if a.sjabloon else None)
     print(f"OSM-way {a.way} {w['tags'].get('name')!r}: {len(P['verts'])} vertices, nieuwe knoop {P['E']}, "
           f"dichtstbijzijnde OSM-punt {P['gap']:.1f} m van knoop {node:#x}, voorbeeldsegment {P['tpl']:#x} (klasse {P['g']}), "
           f"{'mee' if P['fwd'] else 'tegen'} de OSM-richting")
@@ -246,9 +251,23 @@ def main():
 
     # ---- buiten de tegel
     xr = []
-    for f in ([a.xref] if a.xref else [os.path.join(HERE, "..", "work", "ref", f"xref_{blk:x}.json"),
-                                       os.path.join(HERE, "..", "work", "ref", f"xref_{blk:x}_0e.json")]):
+    kand = [os.path.join(HERE, "..", "work", "ref", f"xref_{blk:x}{x}.json") for x in ("", "_0e")]
+    bestanden = [a.xref] if a.xref else [f for f in kand if os.path.exists(f)] or kand[:1]
+    typen = set()
+    for f in bestanden:
+        if os.path.exists(f):
+            typen |= {h["type"] for h in json.load(open(f))["hits"]}
+    if not a.xref and os.path.exists(kand[0]) and 0x0e not in typen and not os.path.exists(kand[1]):
+        die(f"geen 0x0e-verwijzingen gevonden: draai tools/xref0.py {blk:x} met --types 4,e,10,17")
+    for f in bestanden:
         if not os.path.exists(f):
+            if a.dry:
+                print(f"--dry: {f} ontbreekt nog; externe verwijzingen niet bekeken")
+                try:
+                    patchimg.pack(blk, u2, idx); print(f"tegel past als zlib")
+                except ValueError as e:
+                    print("PAST NIET:", e)
+                return
             die(f"{f} ontbreekt: draai eerst tools/xref0.py {blk:x}")
         xr += json.load(open(f))["hits"]
     seen, hits = set(), []

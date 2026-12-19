@@ -429,6 +429,14 @@ Am Kellerkopf (Wetzlar-west, tegel `0x599d56`) eindigt bij HERE (Q4 2017) doodlo
 - Controle: opnieuw uitpakken geeft precies de verwachte pagina. Het einde van de bitstroom (bit 123.819) en de staart (stopbit + nullen) zijn gelijk gebleven.
 - Een CF=1-pagina waarin iets anders dan zo'n vast veld verandert, kan nog niet (dan is een encoder nodig).
 
+**Variant D2 (zichtbaar vanaf de startpositie):** `work/img/test_d2_service.iso`.
+- In `0x599d2f` is OSM-way 1147588017 (`highway=service`, 71 m, 3 vertices) toegevoegd als klasse-6-segment. Hij begint bij knoop `0x5af0` (Gabelsbergerstraße); voorbeeldsegment `0x4500`.
+- Hij ligt 110–170 m ten noorden van de auto. HERE heeft hier geen weg.
+- Omdat klasse 6 de laatste groep is, komt het segment vóór de S4-sentinel. Er verschuift dus geen enkele S4-offset van een ander segment: 0x0e (681 runs) en 0x10 (135) blijven gelijk.
+- Wel aangepast: het 0x04-record en 67 twins in 4 buren (6 zlib-pagina's).
+- Alle controles na het schrijven slagen. Met `cmp` gecontroleerd: 72.924 bytes, alleen in die 6 pagina's.
+- Klasse 6 is niet routeerbaar voor auto's (OpenCarin: `can_traverse`), dus D2 toetst alleen het tekenen.
+
 ### 2. Tegenover OpenCarin (`carin/parser/cf1/tile00.py`, `03-road-network.md` §6.7; alleen gelezen)
 - **Komt overeen:**
   - de pointercatalogus;
