@@ -376,9 +376,14 @@ Beperkingen:
   - linksboven loopt een schuin verbindingsstuk.
 
   Precies wat de tool berekende. Daarmee is bewezen dat de MK4-software de kaart tekent uit P5-knopen en P7-vertices (via S4 +0x00/+0x02/+0x04) en een tegel met verplaatste knopen, herberekende lengte en peilingen en opnieuw gelegde cycli zonder crash accepteert. Het label werd op deze schaal niet getoond.
+- **Route (2026-12-19, bewezen):** bestemming Hans-Sachs-Straße in Wetzlar, op de oude naam gezocht via 0x0e. De unit berekent een route van 0,5 km en geeft begeleiding (pijl, afstand). De routelijn uit de schermafbeelding is uitgelijnd op dezelfde uitsnede (`work/ref/test_c_route.png`):
+  - de route loopt vanaf de gele weg naar het noorden over een dwarsstraat;
+  - hij kruist de **oude** ligging zonder af te slaan en volgt het uitgerekte stuk van de dwarsstraat;
+  - hij slaat pas op de **nieuwe** ligging af en eindigt daar; de voet van de vlag staat op de nieuwe lijn.
+
+  De routeplanner gebruikt dus de verplaatste knopen, de nieuwe lengtes/peilingen en de opnieuw gelegde cycli. De oude ligging bestaat voor hem niet meer.
 - **Nog te testen in de emulator:**
   - het label `verschoven noord` bij inzoomen;
-  - loopt een route naar `Hans-Sachs-Straße` in Wetzlar over de nieuwe ligging? Zoeken gaat via 0x0e, waar nog de oude naam staat.
 
 ## Vergelijking met OpenCarin (2026-12-19)
 
