@@ -79,8 +79,47 @@ Elke sectie bevat in `[B, C]` precies één paginatype (bewezen). De oude aannam
 
 Secties 13/14, 15/16 en 17/18 lijken paren te zijn (data + index?): de 14-, 16- en 18-pagina's verwijzen naar de eerste pagina van 13, 15 en 17.
 
+### Laagdescriptoren (type 0x07, sectie 4, blok 3) — deels bewezen
+Records met o.a. een pointer naar de indexwortel van een laag (`33e81d60` = de 0x08-wortel van sectie 1, `654b0803`, `64d63f09`, `63908521`, `6ac37101`, `6942b121`, `656fa860`, `6a6f5b09`, `6ad07101`, `6ad91801`, `6b764701`) en een **signed** box `f1198000 bc7a5000 51198000 1c7a5000` = (−249987072, −1132834816) – (1360625664, 477777920): vierkant met zijde 0x60000000 = 3·2²⁹. Overige velden (o.a. `04b0`, `0bb8`, `0078`, `0028`, `0140`) nog onbekend: vermoedelijk schaal-/zoomgrenzen.
+
+## Coördinaten (stap 2) — bewezen
+**Globale eenheid: 1 = 180/10⁹ graad (= π·10⁻⁹ rad ≈ 2 cm).** Signed 32-bit.
+
+```
+lon = gx * 180e-9 - 30
+lat = gy * 180e-9
+```
+
+Bewijs (`tools/calib.py`, `tools/osmfetch.py`): gedecodeerde wegvertices van vier tegels (Wageningen, Sevilla, Santa Maria da Feira, Dublin) per tegel door translatie op OSM-knopen gelegd (histogram van verschuivingen, 285–382 vertex/OSM-paren binnen 5 m). Een lineaire fit door de vier tegelhoeken geeft K = 5 555 544 resp. 5 555 578 eenheden per graad (10⁹/180 = 5 555 556) en nulpunten −30,0001° resp. 0,0001°, met residuen ≤ 4 m. Onafhankelijke controle in Moskou (37,6° O, ver buiten het fitbereik) tegen *alle* OSM-wegen zonder namenfilter: de exacte formule geeft a = −29,999999, b = 0,000000, met 906 paren binnen 5 m.
+Dat lon = −30° op x = 0 ligt, zorgt ervoor dat heel West-Europa plus Rusland positief is (x van 0x00618000 tot 0x3b898000 = −28,9° … +150,2°; de pagina's in het oosten zijn Russische oblasten).
+
+### Tegelrooster (bewezen)
+- Elke type-0x00-pagina is één tegel; op 0x44 staat de box `s32 x0, y0, x1, y1` in globale eenheden.
+- Tegels vormen een quadtree vanaf de wortelbox uit de laagdescriptor (oorsprong (−249987072, −1132834816), zijde 3·2²⁹): voor alle 99.355 pagina's geldt `(x0 − X0) mod grootte = 0` en hetzelfde voor y.
+- Groottes: 0x6000 … 0x180000 (3·2¹³ … 3·2¹⁹ eenheden = 0,0044° … 0,28°). Kleinere tegels in dichte gebieden.
+- 45.387 tegels zijn **2:1 breed** (x-zijde = 2 × y-zijde), vermoedelijk op hogere breedte (nog niet gecontroleerd).
+- De kop (0x00..0x53, inclusief de box) is ook bij 0x01-gecodeerde pagina's leesbaar.
+
+### Wegtegel type 0x00: indeling (bewezen voor ruwe en zlib-pagina's) — `tools/page0.py`
+- 0x08..0x43: 15 × `(u16 offset, u16 aantal)` → tabellen P0..P14 (offsets in de uitgepakte pagina, inclusief de 8-byte kop).
+- 0x44: box (zie boven). 0x54..0x73: nog onbekend (bevat soms een paginapointer, bijv. naar sectie 30).
+- **Lokale coördinaten: u16, eenheid = 64 globale eenheden** (≈ 1,15·10⁻⁵°), relatief t.o.v. (x0, y0); bereik 0 … grootte/64 (bijv. 0..0xc00 voor een tegel van 0x30000). Gecontroleerd op 315 pagina's van alle groottes.
+- P3 (klassen): `aantal+1` × `(u16 lijn-offset, u16 knoop-offset)`; de laatste is een sentinel. Vermoeden: wegklasse (7 klassen); de veerverbindingen in de IJsselmeer-tegel zitten allemaal in de laatste klasse.
+- P4 (lijnen): `aantal+1` × 32 bytes, de laatste is een sentinel. `u16 beginknoop-offset, u16 eindknoop-offset, u16 vertex-offset`; de vertices lopen tot de vertex-offset van het volgende record. Bytes 6..31 nog onbekend (bevatten o.a. waarden als `053e`, `4620`, `0290`, `1000`).
+- P5 (lokale knopen): 8 bytes, `u16 x, u16 y, ?, ?`.
+- P6 (randknopen): 16 bytes, `u16 x, u16 y, u32 ?, u32 pointer naar buurpagina, u16 offset in die pagina, u16 ?`. x of y ligt precies op 0 of op het maximum (de tegelrand).
+- P7 (vertices): 6 bytes, `u16 x, u16 y, u16 ?` (derde veld meestal 0); de tabel wordt opgevuld tot een veelvoud van 4.
+- P14 en verderop: strings (`\0`-gescheiden, kleine letters, ASCII; niet-ASCII-tekens breken de string, dus de codering is nog niet duidelijk): land, plaats, provincie in veel talen, straatnamen.
+- Polylijn = beginknoop + vertices + eindknoop. Gevalideerd tegen OSM (zie boven).
+
+### Andere verwijzingen
+- Type-0x0e-pagina's (sectie 15) bevatten paginapointers naar type-0x00-pagina's (bijv. `50653b21`, `5186551b`; bewezen geldig). Vermoeden: zoek-/naamindex naar wegtegels.
+- Type-0x09-pagina's (indexknopen): tabel van u16-offsets gevolgd door paginapointers naar type 0x00. Vermoeden: rasterindex per laag.
+- Type-0x08-pagina's: op `00 10 2f fc 00 18` na leeg (96 blokken). Vermoeden: een tabel die bij het laden gevuld wordt.
+
 ## Volgende stappen
-1. Pagina-walker: alle pagina's indexeren per type.
-2. Coördinaatcodering vinden in de wegpagina's (vergelijken met bekende plekken in NL / OSM).
-3. Naamtabellen (straten/plaatsen) ontcijferen.
-4. V32-firmware (`NAV_SW(v32).iso`, OS-9000/MIPS) disassembleren voor de lees-code.
+1. **Compressie 0x01** kraken: 92 % van de wegtegels (en de meeste tegels in Scandinavië) gebruikt die. Kop leesbaar, daarna records + iets bitgepakts.
+2. Overige velden van lijnen/knopen (wegklasse, richting, snelheid, naam-index) via OSM-vergelijking.
+3. Andere lagen (types 0x04, 0x03, 0x02, 0x01, 0x06, 0x16, ...) bekijken: vermoedelijk dezelfde tegelstructuur op grotere schaal (zoomniveaus).
+4. Naamtabellen (straten/plaatsen) en tekencodering.
+5. V32-firmware analyseren (eerst toestemming vragen voor Ghidra).

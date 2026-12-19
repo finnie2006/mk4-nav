@@ -19,10 +19,7 @@ Doel: het kaartformaat van de BMW MK4-navigatie (dvd-navigatie van E46, E39, E38
 - De firmware bevat de code die de kaart leest: disassembleren (Ghidra, MIPS BE) is de snelste manier om velden te begrijpen.
 
 ## Stand van zaken
-Zie `notes/FORMAT.md`. Samengevat: de database bestaat uit pagina's van blokken van 512 bytes. Een pointer is `(blok<<8)|aantal`, de paginakop is 8 bytes (eigen pointer, type, compressie `0x02nn` = zlib met nn*512-8 bytes uitgepakt), en er is geen versleuteling. Blok 0 bevat de sectietabel (vanaf 0x220). `tools/cpr.py` leest de DB direct uit het image.
+Zie `notes/FORMAT.md`. Samengevat: de database bestaat uit pagina's van blokken van 512 bytes (365.339 pagina's, `tools/walk.py`; DB_1 begint op logisch 2³¹). Een pointer is `(blok<<8)|aantal`, de paginakop is 8 bytes (eigen pointer, type, compressie `0x02nn` = zlib met nn*512-8 bytes uitgepakt), en er is geen versleuteling. Blok 0 bevat de sectietabel (vanaf 0x220). `tools/cpr.py` leest de DB direct uit het image. Coördinaten: `lon = gx*180e-9 - 30`, `lat = gy*180e-9` (bewezen tegen OSM); wegtegels type 0x00 worden gelezen met `tools/page0.py` (lokale eenheid = 64).
 
 ## Volgende stappen
-1. Pagina-walker: alle pagina's indexeren en per type tellen.
-2. Coördinaatcodering vinden in de wegpagina's (bekende punten in NL vergelijken met OSM).
-3. Naamtabellen (straten/plaatsen) ontcijferen.
-4. V32-firmware analyseren (eerst toestemming vragen voor het installeren van Ghidra).
+Zie `notes/FORMAT.md` → Volgende stappen. Stap 1 (walker) en 2 (coördinaten) zijn klaar; nu: compressie 0x01, velden van lijnen/knopen, andere lagen, namen, firmware (eerst toestemming vragen voor Ghidra).
