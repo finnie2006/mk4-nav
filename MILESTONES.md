@@ -63,6 +63,7 @@ Regels: geen firmwarebytes in Git (ook geen nieuwe in commits), `3bc4553` ongemo
 - [ ] Klasse E: nieuwe randknopen + twins in de buurtegel.
 - [x] Nieuwe straatnaam vindbaar via adresinvoer: `tools/namen0e.py` (0x0E-rij + 0x0F-blad); Test G: GALGENBERGRING in de Wetzlar-lijst, te kiezen, route berekend (2026-12-19).
 - [ ] Namenindex vervolg: landelijke lijst ("naam, stad"), stadsdeelrijen, huisnummers, overlopende pagina's.
+- [ ] 0x01-encoder voor type 0x00 (bitstroom terugschrijven). Nodig voor aanvullen buiten zlib-gebieden: Groesbeek (#42 Rentmeester, `0x582fe9`) is geblokkeerd, want alle 6 tegels zijn 0x01 en passen niet als zlib.
 - [x] Test F, proef #67 Dillfeld (`0x599d2f`, `test_f_dillfeld.iso`): nacontrole ok; getekend en gerouteerd vanaf het nieuwe stuk in de emulator (2026-12-19).
 - [x] Gepusht naar `origin` (publiek, GitHub) op 2026-12-19: de lokale commits vanaf de oude `16c3a24` zijn herschreven zonder de tekentabel (nu `f50811c`); `3bc4553` en de commits die al op origin stonden zijn ongewijzigd, geen force-push. De oude historie staat alleen lokaal in branch `backup-voor-opschoning` (**nooit pushen**).
 - [ ] Test D2 in de emulator: serviceweg ten noorden van de auto getekend?

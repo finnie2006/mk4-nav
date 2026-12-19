@@ -565,6 +565,28 @@ Am Kellerkopf (Wetzlar-west, tegel `0x599d56`) eindigt bij HERE (Q4 2017) doodlo
   - Dest. guide berekent een route vanaf de standaardpositie (3,8 km). Met de auto ~200 m westelijker staat de vlag op het overzicht bij de lus (`g_vlag_overzicht_x3.png`). Op 100 m staat de lus in beeld; de vlag is daar niet apart vastgelegd.
 - **Nog niet:** de landelijke lijst ("galgenbergring, wetzlar"), stadsdeelrijen, huisnummers en pagina's die overlopen.
 
+### Groesbeek (osmgap 5,90–6,00 × 51,74–51,80; 2026-12-19): geblokkeerd door 0x01
+- **osmgap:** 14 tegels, 7.812 segmenten, 1.055 OSM-autowegen. Er zijn 87 gaten in 72 componenten, samen 8,0 km.
+  - Per klasse: A 9 (0,66 km), B 5 (0,39), C 34 (3,40), D 2 (0,94), E 6 (0,94), V 16 (1,63).
+  - Per highway: service 4,73 km, unclassified 1,89, residential 1,25, tertiary 0,10.
+- **Beste kandidaat:** #42 Rentmeester in `0x582fe9`.
+  - 56 m residential, bestaande naam, aansluiting op knoop `0x68d4` (graad 2 → 3).
+  - De xref-scan is in orde: 383 runs in 0x0e, 51 verwijzingen in 0x10, 1 in 0x04, 2 in 0x17, 58 S6-twins, geen ongeldige.
+  - De dry-run herbouwt de tegel correct: 731 oude segmenten gelijk, R-regels in orde.
+  - De tegel past daarna echter niet meer: als zlib 18.051 B, terwijl er 15.864 B ruimte is.
+- **Oorzaak:** alle 6 tegels met componenten van klasse A of B zijn **0x01**, en geen ervan past als zlib, ook ongewijzigd niet:
+
+  | Tegel | Tekort als zlib (B) |
+  |---|---|
+  | `0x582f9e` | 731 |
+  | `0x582fac` | 1.255 |
+  | `0x582fcd` | 1.498 |
+  | `0x582fe9` | 2.190 |
+  | `0x583015` | 627 |
+  | `0x583ece` | 1.369 |
+
+- **Conclusie:** buiten de zlib-gebieden (zoals Wetzlar) is aanvullen pas mogelijk met een **0x01-encoder voor type 0x00**, of door een tegel naar grotere blokken te verplaatsen. Dat laatste betekent alle BLOCK_ID-verwijzingen herschrijven.
+
 ## Vergelijking met OpenCarin (2026-12-19)
 
 [fdemusso/OpenCarin](https://github.com/fdemusso/OpenCarin) (MIT) is een groot Engelstalig/Italiaans project voor hetzelfde CARiN-formaat (MK3/MK4, Renault CNI1, VDO). Het is gekloond in `work/opencarin` (commit `5509b30`, buiten git). Let op: die repo bevat zelf firmwarebinaries (`firmware_extracted/`, `*.asm`) en een hardcoded tekentabel (`CHARMAP` in `carin/parser/cf1/constants.py`). Daarom nemen we er **geen bestanden of blobs** uit over. Hun "DVD 21734" is onze schijf (`11-writer-design.md` noemt `High_2019_WE_SC_SL.bin`; de aantallen per type zijn gelijk).
