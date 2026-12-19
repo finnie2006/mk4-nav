@@ -392,7 +392,7 @@ Beperkingen:
 
 ## Test D: segment + knoop toevoegen uit OSM (`tools/osminject.py`, 2026-12-19)
 
-Am Kellerkopf (Wetzlar-west, tegel `0x599d56`) eindigt bij HERE (Q4 2017) doodlopend in knoop `0x5ab4`. In OSM loopt de straat nog 276 m door (way 692948577, nieuwbouw). Die verlenging is uit de OSM-coördinaten als **één nieuw segment met een nieuwe eindknoop** toegevoegd. Het image is `work/img/test_d_kellerkopf.iso` en is nog niet in de emulator getest.
+Am Kellerkopf (Wetzlar-west, tegel `0x599d56`) eindigt bij HERE (Q4 2017) doodlopend in knoop `0x5ab4`. In OSM loopt de straat nog 276 m door (way 692948577, nieuwbouw). Die verlenging is uit de OSM-coördinaten als **één nieuw segment met een nieuwe eindknoop** toegevoegd. Het image is `work/img/test_d_kellerkopf.iso`; in de emulator wordt het nieuwe stuk getekend (zie hieronder).
 
 ### 1. Inventaris: wat verandert er bij één extra segment + knoop (bewezen tenzij anders vermeld)
 **Binnen de tegel** (`tools/tile0lay.py`; catalogus getoetst op 300 tegels: 1.672.567 van 1.672.569 pointers geldig):
@@ -467,10 +467,16 @@ Am Kellerkopf (Wetzlar-west, tegel `0x599d56`) eindigt bij HERE (Q4 2017) doodlo
   - 540 van 540 0x0e-runs en 66 van 66 0x10-verwijzingen wijzen nog naar hetzelfde segment (naam en vorm);
   - met `cmp`: alle 332.410 verschillende bytes liggen in de 31 geschreven pagina's.
 
-**Hypothesen en risico's (nog niet in de emulator getoetst):**
+**In de emulator (2026-12-19, zelf bediend via `tools/emu/`, headless Chrome + CDP, uploadblokkade aan):**
+- **Bewezen:** het image start, de kaart opent zonder fout, en op schaal 100 m bij GPS 50,5826 / 8,4611 wordt Am Kellerkopf ten oosten van het oude doodlopende eind doorgetrokken tot de nieuwe eindknoop. De vorm volgt OSM. Het origineel toont op dezelfde plek niets, en de omliggende straten zijn gelijk (schermafdrukken in `work/emu/`, `vgl_d.png`). De adreszoeker vond "AM KELLERKOPF" al eerder (handmatige test).
+- Daarmee is ook aangetoond dat de grotere 0x04-telling en de in-place gepatchte CF=1-buur geen leesfout geven bij het tekenen.
+- **Valkuil:** na het wisselen van schijf (Eject + nieuw image) toont de nav nog de oude kaartdata: het eerste "origineel" was pixel-identiek aan test D. Vergelijk dus altijd vanuit een verse emulatorsessie per image.
+- **Nog open:** routeren over het nieuwe segment naar de nieuwe eindknoop, en D2 (tekenen van de serviceweg).
+
+**Hypothesen en risico's (nog niet getoetst):**
 - dat de firmware de kopwoorden 0x60–0x6a niet als tellers gebruikt;
-- dat een groter aantal records in 0x04 geaccepteerd wordt;
-- dat de nieuwe straat zonder 0x0e-run (dus niet vindbaar als adres) gewoon getekend en gerouteerd wordt.
+- dat een groter aantal records in 0x04 ook bij huisnummerzoeken geaccepteerd wordt (bij tekenen wel);
+- dat de nieuwe straat zonder eigen 0x0e-run gerouteerd wordt (tekenen: bewezen).
 
 ### 4. Wat er nog ontbreekt voor een hele regio
 - **Grove niveaus 0x01–0x03:**
