@@ -7,7 +7,7 @@ Doel: het kaartformaat van de BMW MK4-navigatie (dvd-navigatie van E46, E39, E38
 - Git-commits **zonder** `Co-Authored-By`-regel en **zonder** `3bc4553` aan te raken (geen rebase of history-rewrite).
 - Leg elke bevinding vast in `notes/FORMAT.md` (bewezen en vermoed duidelijk scheiden), houd `MILESTONES.md` bij en commit regelmatig.
 - Herbruikbare code gaat in `tools/` (Python 3, alleen stdlib waar het kan). Tijdelijke dumps gaan in `work/` (staat in `.gitignore`).
-- **Nooit** HERE-/BMW-data of firmwarebytes in git of op internet zetten: alleen eigen code en notities (let op: de 42-byte tekentabel staat nog in de historie van `16c3a24`, dus nog niet pushen zonder op te schonen/te exporteren).
+- **Nooit** HERE-/BMW-data of firmwarebytes in git of op internet zetten: alleen eigen code en notities (de 42-byte tekentabel is uit de gepushte historie gehaald; de lokale branch `backup-voor-opschoning` bevat hem nog en mag **nooit** gepusht worden; `origin` is publiek).
 
 ## Bronbestanden (alleen lezen, niet wijzigen)
 - Kaart: `/media/finn/Data/nav/High West (DVD5) 2019/High_2019_WE_SC_SL.bin` (ISO 9660, MODE1/2048; HIGH 2019 West, HERE Q4 2017, Continental/Mapscape "CARiN"-formaat)

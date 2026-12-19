@@ -63,7 +63,7 @@ Regels: geen firmwarebytes in Git (ook geen nieuwe in commits), `3bc4553` ongemo
 - [ ] Klasse E: nieuwe randknopen + twins in de buurtegel.
 - [ ] Nieuwe straatnaam zichtbaar maken / vindbaar via 0x0e. Ontwerp: `notes/ONTWERP-namenindex.md` (Wetzlar-lijst `0x6233d`, 94 B zlib-ruimte, 1 blad in 0x0F); wacht op akkoord.
 - [ ] Proef #67 Dillfeld (`0x599d2f`, klasse A, 3 segmenten, 220 m, bestaande naam): dry-run slaagt; wacht op akkoord.
-- [ ] Pushen: remote `origin` (GitHub) is **publiek**; `16c3a24` (tekentabel in `tools/dec01.py`) staat er nog niet op en moet eerst uit de historie (vereist rewrite na `3bc4553`, of een schone export). Wacht op beslissing.
+- [x] Gepusht naar `origin` (publiek, GitHub) op 2026-12-19: de lokale commits vanaf de oude `16c3a24` zijn herschreven zonder de tekentabel (nu `f50811c`); `3bc4553` en de commits die al op origin stonden zijn ongewijzigd, geen force-push. De oude historie staat alleen lokaal in branch `backup-voor-opschoning` (**nooit pushen**).
 - [ ] Test D2 in de emulator: serviceweg ten noorden van de auto getekend?
 - [ ] 7 R1-uitzonderingen en 2 P5-klokuitzonderingen bekijken.
 - [ ] `0x02` (zlib)-pad voor kaartpagina's lokaliseren.
