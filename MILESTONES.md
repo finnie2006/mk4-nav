@@ -62,7 +62,7 @@ Regels: geen firmwarebytes in Git (ook geen nieuwe in commits), `3bc4553` ongemo
 - [ ] Klasse C: bestaand segment splitsen (0x04/0x0e/0x10/0x17-gevolgen).
 - [ ] Klasse E: nieuwe randknopen + twins in de buurtegel.
 - [ ] Nieuwe straatnaam zichtbaar maken / vindbaar via 0x0e. Ontwerp: `notes/ONTWERP-namenindex.md` (Wetzlar-lijst `0x6233d`, 94 B zlib-ruimte, 1 blad in 0x0F); wacht op akkoord.
-- [ ] Proef #67 Dillfeld (`0x599d2f`, klasse A, 3 segmenten, 220 m, bestaande naam): dry-run slaagt; wacht op akkoord.
+- [x] Test F, proef #67 Dillfeld (`0x599d2f`, `test_f_dillfeld.iso`): nacontrole ok; getekend en gerouteerd vanaf het nieuwe stuk in de emulator (2026-12-19).
 - [x] Gepusht naar `origin` (publiek, GitHub) op 2026-12-19: de lokale commits vanaf de oude `16c3a24` zijn herschreven zonder de tekentabel (nu `f50811c`); `3bc4553` en de commits die al op origin stonden zijn ongewijzigd, geen force-push. De oude historie staat alleen lokaal in branch `backup-voor-opschoning` (**nooit pushen**).
 - [ ] Test D2 in de emulator: serviceweg ten noorden van de auto getekend?
 - [ ] 7 R1-uitzonderingen en 2 P5-klokuitzonderingen bekijken.

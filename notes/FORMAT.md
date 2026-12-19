@@ -533,6 +533,19 @@ Am Kellerkopf (Wetzlar-west, tegel `0x599d56`) eindigt bij HERE (Q4 2017) doodlo
 - **Emulator (bewezen):** Galgenbergring wordt getekend als lus met aftakking aan de bestaande wijk; het origineel toont daar niets (`work/emu/vgl_e_galgenberg.png`). Op 100 m staan hier in beide images geen labels. Route vanaf de lus naar Aßlar (1,4 km) loopt over de nieuwe segmenten (`work/emu/e_route_*.png`).
 - **Nog niet getoetst:** of de nieuwe naam ergens wordt getoond (op deze schaal geen labels; niet vindbaar via adresinvoer zonder 0x0e).
 
+### Test F (`work/img/test_f_dillfeld.iso`): proef #67 Dillfeld, 1 tegel
+- **Wat er is ingevoegd:** component #67 in `0x599d2f`, klasse A: 3 segmenten, 3 nieuwe knopen, 220 m, geen nieuwe naam.
+  - OSM-way 122243429 (`residential`, Dillfeld) verlengt de doodlopende Dillfeld vanaf knoop `0x5c48` naar het zuiden.
+  - OSM-way 1562177942 (`service`, zonder naam) takt daarvan af naar het oosten, als klasse 6.
+- **Controles, alle in orde:**
+  - in de tegel: 638 oude segmenten ongewijzigd, R-regels in orde;
+  - buiten de tegel: 164 runs in 0x0e en 26 verwijzingen in 0x10 verschoven, 67 twins, 3 records in 0x04;
+  - na het schrijven: 66 zlib-pagina's ok, twins heen en terug 67, 681 runs in 0x0e en 135 verwijzingen in 0x10 naar dezelfde straat, 0x04 ok.
+- **Emulator (bewezen, 2026-12-19, verse sessie per image, GPS 50,5636 / 8,4870, 100 m):**
+  - **Tekenen:** in Test F loopt Dillfeld door tot voorbij de auto, met de dunne serviceweg naar het oosten. Het origineel heeft daar niets (326 pixels verschil; `work/emu/vgl_f_x3.png`). Het kaartbeeld op 1 km is pixelgelijk.
+  - **Routeren:** met de auto op het nieuwe zuidelijke stuk (50,56345 / 8,48657) en bestemming Aßlar toont de nav als huidige straat "DILLFELD, WETZLAR", 600 m tot een rotonde (links) en 2,5 km in totaal. De witte routelijn begint bij de auto op het nieuwe segment (`work/emu/f_route_op_nieuw_x3.png`). De serviceweg wordt niet gebruikt, zoals verwacht bij klasse 6.
+  - Op het uiterste eindpunt (50,56310 / 8,48672) koppelt de nav de auto aan de nabije B49-oprit, terwijl de route toch over Dillfeld loopt (`work/emu/f_route_x3.png`). Dat is map-matching, geen fout in de kaart.
+
 ## Vergelijking met OpenCarin (2026-12-19)
 
 [fdemusso/OpenCarin](https://github.com/fdemusso/OpenCarin) (MIT) is een groot Engelstalig/Italiaans project voor hetzelfde CARiN-formaat (MK3/MK4, Renault CNI1, VDO). Het is gekloond in `work/opencarin` (commit `5509b30`, buiten git). Let op: die repo bevat zelf firmwarebinaries (`firmware_extracted/`, `*.asm`) en een hardcoded tekentabel (`CHARMAP` in `carin/parser/cf1/constants.py`). Daarom nemen we er **geen bestanden of blobs** uit over. Hun "DVD 21734" is onze schijf (`11-writer-design.md` noemt `High_2019_WE_SC_SL.bin`; de aantallen per type zijn gelijk).
