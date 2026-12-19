@@ -47,7 +47,6 @@ def main():
         sys.exit("--out mag niet het bronimage zijn")
     idx = {r[0]: r for r in load_idx()}
     c = CPR(a.src)
-    patches = []
     edits = {}                                   # blok -> lijst (offset, oud, nieuw)
     pages = {}
     for spec in a.rename + a.alle_namen:
@@ -84,12 +83,31 @@ def main():
                 old = u[o:e].decode("latin-1")
                 if len(old) >= 4 and old.isprintable():
                     E.append((o, old, (rest * (len(old) // len(rest) + 1))[:len(old)]))
+    nieuw = {}
     for blk, E in edits.items():
-        _, ty, comp, n = idx[blk]
         u2 = bytearray(pages[blk])
         for o, old, new in E:
             assert u2[o:o + len(old)] == old.encode("latin-1")
             u2[o:o + len(old)] = new.encode("latin-1")
+        nieuw[blk] = bytes(u2)
+        print(f"{blk:#x}: {len(E)} namen vervangen (bijv. {E[0][1]!r} -> {E[0][2]!r})")
+    c.f.close()
+    schrijf(a.src, a.out, nieuw, idx)
+
+
+def schrijf(src, out, nieuw, idx=None):
+    """Zet uitgepakte wegtegels {blok: bytes} als zlib (0x02nn) terug in een kopie van src.
+
+    Pointer, type en lengte blijven gelijk; nn = aantal uitgepakte blokken. Stopt als de zlib-stroom
+    niet in de bestaande blokken past. Kopieert src naar out als out nog niet bestaat (anders wordt
+    out verder gepatcht) en schrijft een .cue. Leest daarna elke pagina via CPR terug ter controle."""
+    if os.path.abspath(out) == os.path.abspath(src):
+        sys.exit("--out mag niet het bronimage zijn")
+    idx = idx or {r[0]: r for r in load_idx()}
+    patches = []
+    for blk, u in nieuw.items():
+        _, ty, comp, n = idx[blk]
+        u2 = bytearray(u)
         units = comp & 0xff
         assert len(u2) == units * 512, (len(u2), units)
         u2[6:8] = struct.pack(">H", 0x200 | units)
@@ -98,34 +116,31 @@ def main():
         if len(z) > room:
             sys.exit(f"{blk:#x}: zlib {len(z)} bytes past niet in {room}")
         page = bytes(u2[:8]) + z + b"\0" * (room - len(z))
-        patches.append((blk, n, comp, page, bytes(u2), None, None))
-        print(f"{blk:#x}: {len(E)} namen vervangen (bijv. {E[0][1]!r} -> {E[0][2]!r}), "
-              f"compressie {comp:#06x} -> {0x200 | units:#06x}, zlib {len(z)}/{room} bytes")
-    c.f.close()
-
-    if not os.path.exists(a.out):
-        os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-        print(f"kopieer image naar {a.out} ...", flush=True)
-        shutil.copyfile(a.src, a.out)
-    elif os.path.getsize(a.out) != os.path.getsize(a.src):
+        patches.append((blk, n, comp, page, bytes(u2)))
+        print(f"{blk:#x}: compressie {comp:#06x} -> {0x200 | units:#06x}, zlib {len(z)}/{room} bytes")
+    if not os.path.exists(out):
+        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+        print(f"kopieer image naar {out} ...", flush=True)
+        shutil.copyfile(src, out)
+    elif os.path.getsize(out) != os.path.getsize(src):
         sys.exit("--out bestaat al maar heeft een andere grootte")
-    with open(a.out, "r+b") as f:
-        for blk, n, comp, page, u2, *_ in patches:
+    with open(out, "r+b") as f:
+        for blk, n, comp, page, u2 in patches:
             f.seek(img_offset(blk * 512))
             f.write(page)
-    cue = os.path.splitext(a.out)[0] + ".cue"
-    open(cue, "w").write(f'FILE "{os.path.basename(a.out)}" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n')
+    cue = os.path.splitext(out)[0] + ".cue"
+    open(cue, "w").write(f'FILE "{os.path.basename(out)}" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n')
 
     # controle: teruglezen uit het nieuwe image
-    c2 = CPR(a.out)
-    for blk, n, comp, page, u2, old, new in patches:
+    c2 = CPR(out)
+    for blk, n, comp, page, u2 in patches:
         ty, cf, raw = c2.page((blk << 8) | n)
         assert raw == page and cf == 0x200 | (comp & 0xff)
         assert raw[:8] + zlib.decompress(raw[8:]) == u2
         # de pagina na deze moet nog op zijn plek staan
         nxt = c2.read((blk + n) * 512, 4)
         assert int.from_bytes(nxt, "big") >> 8 == blk + n, "volgende pagina niet gevonden"
-    print(f"klaar: {a.out} (+ {os.path.basename(cue)}); {len(patches)} pagina('s) gecontroleerd")
+    print(f"klaar: {out} (+ {os.path.basename(cue)}); {len(patches)} pagina('s) gecontroleerd")
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ Regels: geen firmwarebytes in Git (ook geen nieuwe in commits), `3bc4553` ongemo
 | M4 | Compressie `0x01` (type `0x00`) | Klaar | 91.651/91.651 wegtegels uitgepakt (`16c3a24`), `0x74`/`0x75`, staarten verklaard als `1`-bit + nul-opvulling; snelle bitlezer (300/300 byte-identiek) en `check --sample/--limit/--types` (lokale P6-buurtest: 8.229/8.229 in steekproef 200) | — |
 | M5 | Repo-hygiëne & docs | Bijna klaar | Tekentabel uit code/docs (`36b8ef9`), leest lokaal uit `db_pub`, `README.md` aanwezig | Tabel zit nog in historie van `16c3a24` (nog niet pushen) |
 | M6 | Rest-types `0x0e` en `0x14–0x1e` | Klaar (hypothese open) | `decode0e` (0x3a3c + 0x32c0 uit asm) 642/642, `decode14` (0x4b88 + 0x4228, fase = 5e arg op 8(sp)) 14.225/14.225: geen fout, verwijzingsinvarianten goed (ook op alle 86.936 ruwe/zlib-pagina's) | Staart na V32-einde bij 0x14–0x1e: vermoedelijk T2+0x0e (nieuwere formaatversie), 7.634/7.634 consistent, niet bewezen |
-| M7 | Round-trip & OSM-export | Gestart | `tools/osmcmp.py`: tegel ↔ OSM (Overpass), op 2 tegels data-bevestigd: P4 +0x0c lengte (m), +0x0e peiling, +0x0b rijrichting, +0x10 klasse (= P3-groep, 1.073/1.073), +0x0a snelheidscategorie; OpenCarin heeft schrijfregels/encoders, maar alleen op een CNI1 (cd 2952) getest, niet op een MK4-DVD | Verliesvrije heropbouw, in-place patchtest in NavX Tools, OSM-exporter |
+| M7 | Round-trip & OSM-export | Gestart (geometrietest klaar voor emulator) | `tools/osmcmp.py`: tegel ↔ OSM (Overpass), op 2 tegels data-bevestigd: P4 +0x0c lengte (m), +0x0e peiling, +0x0b rijrichting, +0x10 klasse (= P3-groep, 1.073/1.073), +0x0a snelheidscategorie; OpenCarin heeft schrijfregels/encoders, maar alleen op een CNI1 (cd 2952) getest, niet op een MK4-DVD | Verliesvrije heropbouw, in-place patchtest in NavX Tools, OSM-exporter |
 | M8 | Vergelijking OpenCarin | Klaar | `work/opencarin` (`5509b30`, buiten git); `tools/cmp_opencarin.py`: CF=1-uitvoer byte-identiek op deze schijf (0x0e en 0x14–0x1e 14.867/14.867, 0x00 steekproef 50/50); wij sluiten hun FW-0011 (descriptorketen) en de RR-0x0e-variant | Advies: referentie/orakel, eigen tools behouden, gerichte overnames (orakelchecks, pointercatalogus, schrijfregels) |
 
 ## Gedetailleerde checklist voor Claude
@@ -40,6 +40,10 @@ Regels: geen firmwarebytes in Git (ook geen nieuwe in commits), `3bc4553` ongemo
 - [x] Test A in de NavX-emulator (`test_a2_wetzlar.iso`): opnieuw ingepakte zlib-tegel geaccepteerd, `TEST A …` zichtbaar als straatnaam en wegnummer (2026-12-19).
 - [x] Test B (`test_b2_usingen.iso`): route naar een straat in de omgezette 0x01→zlib-tegel wordt berekend, zonder crash (2026-12-19).
 - [ ] Test B visueel: `TEST B` op de kaart bij Usingen zien (inzoomen bij de bestemming).
+- [x] Ordeningsregels van OpenCarin (CNI1) op onze schijf getoetst (`tools/tile0edit.py check`, 300 tegels): R1 beginknoop laagste (x, y) 139.552/139.552, R2 P5 gesorteerd 2.100/2.100, P5-cycli met de klok mee 86.059/86.059; P6-ketens zijn lijsten die op 0 eindigen (117/117).
+- [x] `tools/tile0edit.py move`: straat verschuiven met herberekende lengte, peilingen, P5-volgorde en cycli; testimage `work/img/test_c_geometrie.iso` (hans sachs strasse 80 m noord, `0x599d2f`).
+- [ ] Test C in de emulator: nieuwe ligging getekend? Route/begeleiding over de nieuwe geometrie?
+- [ ] Eén straat volledig uit OSM-coördinaten; daarna tegels laten groeien (0x0e S2, P6-twins, 0x09, 0x03 S8, kop +0x58).
 - [ ] `0x02` (zlib)-pad voor kaartpagina's lokaliseren.
 - [ ] Round-trip-test bouwen en eerste kleine patch in NavX Tools verifiëren.
 

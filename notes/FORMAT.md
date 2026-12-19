@@ -337,6 +337,44 @@ Beperkingen:
 - Groeien kan alleen door verwijzingen te herschrijven: in 0x0e, P6-buren, het rooster 0x09 en 0x03 S8.
 - Naar verwachting verandert alleen het kaartlabel. Zoeken op straatnaam loopt via 0x0e en de tries en toont dus nog de oude naam.
 
+## Geometrietest: ordeningsregels en verplaatsen (`tools/tile0edit.py`, 2026-12-19)
+
+`tile0edit.py check` toetst op een uitgepakte wegtegel de schrijfregels die OpenCarin op een Renault CNI1 vond (`03-road-network.md` §6.7; daar crashte de unit als R1 of R2 niet klopte). `tile0edit.py move` verplaatst een straat zonder een offset te veranderen.
+
+**Bewezen op deze schijf** (300 willekeurige wegtegels, seed 7: 139.552 segmenten, 108.802 lokale knopen; plus `0x599d2f`, `0x599d9c`, `0x586df4` en `0x586ef8` los):
+- **R1: beginknoop (+0x00) = het einde met de laagste (x, y), lexicografisch met x eerst.** Klopt bij 139.552 van 139.552. Met y eerst klopt het maar bij 52 %, dus de volgorde is echt (x, y).
+- **R2: P5 is binnen elke P3-groep op (x, y) gesorteerd.** 2.100 van 2.100 groepen. P3 +2 is de eerste knoop van de groep.
+- **R4: de P3-groep van een knoop = de laagste klasse van zijn segmenten**, 108.802 van 108.802. De segmentgroep = klasse (+0x10 & 0xf), 139.552 van 139.552.
+- **R3: knoopcycli.**
+  - P5 +4 = eerste segment. Daarna loopt de keten via +0x06 (de knoop is het begin) of +0x08 (de knoop is het einde).
+  - De leden zijn precies de segmenten met die knoop: 108.802 van 108.802 P5- en 12.566 van 12.566 P6-knopen.
+  - **P5:** de cyclus sluit naar het eerste lid (86.059 van 86.059) en een enkel segment wijst naar zichzelf (22.743 van 22.743). Elke cyclus loopt met de klok mee op vertrekpeiling (+0x0e bij een beginknoop, +0x0f bij een eindknoop), kleinste peiling eerst (86.059 van 86.059).
+  - **P6 (randknoop): geen cyclus maar een lijst die op 0 eindigt.** 117 van 117 meerledige lijsten, en een enkel segment heeft 0 (12.449 van 12.449). Van de meerledige lijsten lopen er 97 met de klok mee en 20 niet (in 19 tegels). Dat past bij OpenCarins uitzonderingen op de tegelrand.
+- **Afgeleide velden tegenover onze geometrie** (sferisch, R = 6.371.008,8 m, lokale meter-schaal in het midden van de tegel):
+  - +0x0c / lengte heeft mediaan 1,001–1,002 (p10–p90 0,97–1,03);
+  - +0x0e is de peiling van de beginknoop naar het **eerste** volgende punt, en +0x0f die van de eindknoop naar het voorlaatste punt. Mediaanfout 0,8–1,0°, en 98–99,6 % ligt binnen 10°.
+- Een knoopvlag (P5 +6) met bits 15–14 < 3 heeft ook een grof niveau (twin in 0x01–0x03, zie OpenCarin §6.7). De lage byte 1/2 markeert de twee knopen van een kruising zonder verbinding (zelfde x,y).
+- Het P2-record (10 bytes: naamoffset, 0, verwijzing naar een P1-record, twee plaatsnaamoffsets) bevat geen coördinaten.
+- **Idempotentie:** P5 sorteren en alle cycli opnieuw leggen volgens de regels hierboven laat 274 van 274 tegels zonder P6-uitzondering byte-identiek. Alleen de 28 tegels met niet-kloksgewijze P6-lijsten veranderen. `move` legt daarom alleen knopen opnieuw waarvan een vertrekpeiling echt verandert.
+
+**Wat `move BLK:NAAM:DX,DY` doet:**
+- Het verplaatst de vertices (P7) van de straat en de lokale knopen (P5).
+- Knopen met een grof niveau, kruisingsknopen en randknopen (P6) blijven staan.
+- Voor elk geraakt segment wordt de lengte herberekend, met de eigen verhouding +0x0c/geometrie van dat segment. Bij een zuivere verschuiving blijft de lengte staan.
+- De peiling wordt alleen herberekend als de eerste poot verandert.
+- Daarna wordt P5 per groep opnieuw gesorteerd (records verwisselen, S4 +0x00/+0x02 bijwerken) en worden de cycli opnieuw gelegd.
+- Zou een segment moeten omkeren (R1), dan stopt het script.
+- `check` vooraf en achteraf mag geen nieuwe fouten tonen. Daarna gaat de pagina als zlib terug (`patchimg.schrijf`).
+
+**Test C: `work/img/test_c_geometrie.iso`.** In tegel `0x599d2f` is `hans sachs strasse` **80 m naar het noorden** geschoven (+62 lokale eenheden in y). Zijn naam is `verschoven noord v`, zodat hij herkenbaar is.
+- Geraakt: 4 segmenten van de straat en 5 verplaatste knopen. Daardoor ook 9 aansluitende segmenten van 6 andere straten (gabriel-, rathenau-, georg-lauber- en hans-breuer-strasse, untergasse, niedergirmeser weg), die worden uitgerekt. 10 knoopcycli zijn opnieuw gelegd en P5 hoefde niet opnieuw gesorteerd.
+- De straat ligt nu ongeveer op 50,5717–50,5725° N, 8,5026–8,5078° O; het origineel ligt 80 m zuidelijker. De auto staat op 50,5686° N, 8,5072° O, dus ~330 m noordwestelijk van de auto.
+- Zlib: 19.893 van 19.960 bytes. Met `cmp` gecontroleerd: alle 19.736 verschillende bytes liggen in de pagina.
+- **Nog te testen in de emulator:**
+  - wordt de straat op de nieuwe plek getekend (met het label)?
+  - zijn de aansluitende straten mee uitgerekt?
+  - loopt een route naar `Hans-Sachs-Straße` in Wetzlar over de nieuwe ligging? Zoeken gaat via 0x0e, waar nog de oude naam staat.
+
 ## Vergelijking met OpenCarin (2026-12-19)
 
 [fdemusso/OpenCarin](https://github.com/fdemusso/OpenCarin) (MIT) is een groot Engelstalig/Italiaans project voor hetzelfde CARiN-formaat (MK3/MK4, Renault CNI1, VDO). Het is gekloond in `work/opencarin` (commit `5509b30`, buiten git). Let op: die repo bevat zelf firmwarebinaries (`firmware_extracted/`, `*.asm`) en een hardcoded tekentabel (`CHARMAP` in `carin/parser/cf1/constants.py`). Daarom nemen we er **geen bestanden of blobs** uit over. Hun "DVD 21734" is onze schijf (`11-writer-design.md` noemt `High_2019_WE_SC_SL.bin`; de aantallen per type zijn gelijk).
