@@ -6,12 +6,13 @@
 //   s:<bestand>   canvas als PNG opslaan
 // Tip: de draaiknop slaat soms een stap over of zet er een extra; stap één klik per keer
 // en controleer elke stap met een schermafdruk.
+import path from 'node:path';
 import { connect, sleep, gps, insertDisc } from './conn.mjs';
 const E = await connect();
 const codes = { Enter: 13, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Escape: 27, Backspace: 8 };
 for (const a of process.argv.slice(2)) {
   if (a.startsWith('gps:')) { const [lat, lon] = a.slice(4).split(','); console.log(await gps(E, +lat, +lon)); }
-  else if (a.startsWith('disc:')) console.log('lade:', await insertDisc(E, a.slice(5)));
+  else if (a.startsWith('disc:')) console.log('lade:', await insertDisc(E, path.resolve(a.slice(5))));
   else if (a[0] == 'r') { await E.dial(parseInt(a.slice(1))); await sleep(700); }
   else if (a == 'p' || a.startsWith('key:')) {
     // focus via een klik op het canvas, daarna een echte toets via CDP

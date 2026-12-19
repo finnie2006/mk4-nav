@@ -95,6 +95,20 @@ def main():
     schrijf(a.src, a.out, nieuw, idx)
 
 
+def kleinste_zlib(data):
+    """Kleinste zlib-stroom (standaard formaat, 32K-venster) over een paar instellingen van zlib zelf.
+    Elke geldige stroom pakt identiek uit; de keuze verandert alleen de lengte."""
+    best = zlib.compress(data, 9)
+    for mem in (8, 9):
+        for strat in (zlib.Z_DEFAULT_STRATEGY, zlib.Z_FILTERED):
+            co = zlib.compressobj(9, zlib.DEFLATED, 15, mem, strat)
+            z = co.compress(data) + co.flush()
+            if len(z) < len(best):
+                best = z
+    assert zlib.decompress(best) == data
+    return best
+
+
 def pack(blk, u, idx):
     """Pak een uitgepakte pagina als zlib (0x02nn) in voor de bestaande blokken van blk.
     nn = aantal uitgepakte blokken (len(u) / 512; mag groeien). Geeft (pagina, compveld, zlib-lengte)
@@ -107,7 +121,7 @@ def pack(blk, u, idx):
     if units > 0xff:
         raise ValueError(f"{blk:#x}: {units} uitgepakte blokken past niet in het compressieveld")
     u2[6:8] = struct.pack(">H", 0x200 | units)
-    z = zlib.compress(bytes(u2[8:]), 9)
+    z = kleinste_zlib(bytes(u2[8:]))
     room = n * 512 - 8
     if len(z) > room:
         raise ValueError(f"{blk:#x}: zlib {len(z)} bytes past niet in {room}")

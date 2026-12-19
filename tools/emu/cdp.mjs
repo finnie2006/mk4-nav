@@ -1,7 +1,7 @@
 // Minimale CDP-client: start Chrome headless, geeft send()/on() terug.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-export async function launch({port=9333, headless=true, profile=new URL('../../work/emu/profile',import.meta.url).pathname}={}) {
+export async function launch({port=9333, headless=true, profile=process.env.MK4_EMU_PROFILE || new URL('../../work/emu/profile',import.meta.url).pathname}={}) {
   const args=[`--remote-debugging-port=${port}`,`--user-data-dir=${profile}`,'--no-first-run','--no-default-browser-check',
     '--window-size=1400,1000','--disable-background-timer-throttling','--disable-renderer-backgrounding'];
   if (headless) args.push('--headless=new');

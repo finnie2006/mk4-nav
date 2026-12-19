@@ -12,7 +12,7 @@ Regels: geen firmwarebytes in Git (ook geen nieuwe in commits), `3bc4553` ongemo
 | M4 | Compressie `0x01` (type `0x00`) | Klaar | 91.651/91.651 wegtegels uitgepakt (`16c3a24`), `0x74`/`0x75`, staarten verklaard als `1`-bit + nul-opvulling; snelle bitlezer (300/300 byte-identiek) en `check --sample/--limit/--types` (lokale P6-buurtest: 8.229/8.229 in steekproef 200) | — |
 | M5 | Repo-hygiëne & docs | Bijna klaar | Tekentabel uit code/docs (`36b8ef9`), leest lokaal uit `db_pub`, `README.md` aanwezig | Tabel zit nog in historie van `16c3a24` (nog niet pushen) |
 | M6 | Rest-types `0x0e` en `0x14–0x1e` | Klaar (hypothese open) | `decode0e` (0x3a3c + 0x32c0 uit asm) 642/642, `decode14` (0x4b88 + 0x4228, fase = 5e arg op 8(sp)) 14.225/14.225: geen fout, verwijzingsinvarianten goed (ook op alle 86.936 ruwe/zlib-pagina's) | Staart na V32-einde bij 0x14–0x1e: vermoedelijk T2+0x0e (nieuwere formaatversie), 7.634/7.634 consistent, niet bewezen |
-| M7 | Round-trip & OSM-export | Test C bewezen; Test D (toevoegen uit OSM) klaar voor emulator | `tools/osmcmp.py`: tegel ↔ OSM (Overpass), op 2 tegels data-bevestigd: P4 +0x0c lengte (m), +0x0e peiling, +0x0b rijrichting, +0x10 klasse (= P3-groep, 1.073/1.073), +0x0a snelheidscategorie; OpenCarin heeft schrijfregels/encoders, maar alleen op een CNI1 (cd 2952) getest, niet op een MK4-DVD | Verliesvrije heropbouw, in-place patchtest in NavX Tools, OSM-exporter |
+| M7 | Round-trip & OSM-export | Test C, D en E bewezen in de emulator (toevoegen uit OSM, meerdere tegels, nieuwe namen) | `tools/osmcmp.py`: tegel ↔ OSM (Overpass), op 2 tegels data-bevestigd: P4 +0x0c lengte (m), +0x0e peiling, +0x0b rijrichting, +0x10 klasse (= P3-groep, 1.073/1.073), +0x0a snelheidscategorie; OpenCarin heeft schrijfregels/encoders, maar alleen op een CNI1 (cd 2952) getest, niet op een MK4-DVD | Verliesvrije heropbouw, in-place patchtest in NavX Tools, OSM-exporter |
 | M8 | Vergelijking OpenCarin | Klaar | `work/opencarin` (`5509b30`, buiten git); `tools/cmp_opencarin.py`: CF=1-uitvoer byte-identiek op deze schijf (0x0e en 0x14–0x1e 14.867/14.867, 0x00 volledig 91.651/91.651); wij sluiten hun FW-0011 (descriptorketen) en de RR-0x0e-variant | Advies: referentie/orakel, eigen tools behouden, gerichte overnames (orakelchecks, pointercatalogus, schrijfregels) |
 
 ## Gedetailleerde checklist voor Claude
@@ -53,7 +53,15 @@ Regels: geen firmwarebytes in Git (ook geen nieuwe in commits), `3bc4553` ongemo
 - [x] Test D2 gebouwd: OSM-serviceweg (klasse 6, 71 m) vlak bij de startpositie in `0x599d2f`; `work/img/test_d2_service.iso`.
 - [x] Test D in de emulator: het nieuwe stuk Am Kellerkopf wordt getekend, het origineel toont daar niets (zelf bediend met `tools/emu/`, 2026-12-19). Let op: na het wisselen van schijf blijft oude kaartdata in beeld, dus per image een verse sessie.
 - [x] Test D: route vanaf de nieuwe eindknoop naar Aßlar (2,5 km) loopt over het ingevoegde segment (2026-12-19).
-- [ ] `tools/emu/server.mjs`: de pagina hangt (renderer reageert niet) als de kaart-DVD pas na het opstarten wordt ingelegd vanuit een nieuw profiel; uitzoeken.
+- [x] `tools/emu/server.mjs` hing: oorzaak was een relatief kaartpad (CDP wil absolute paden), niet het profiel. Opgelost; `tools/emu/png.py` voor vergelijken/vergroten.
+- [x] `tools/osmgap.py`: ontbrekende OSM-autowegen per gebied, ingedeeld naar benodigde injectorfunctie (Wetzlar: 80,7 km in 698 componenten).
+- [x] `tools/tile0ins.py` + `tools/osmaanvul.py`: meerdere segmenten/knopen/nieuwe straatnamen per tegel, meerdere tegels per run.
+- [x] S2 +8 = S14-pointer (stadsdeellijst); `tile0lay` rekent hem om. Test D/D2 hebben hier nog de oude, verschoven waarden.
+- [x] Test E (`test_e_aanvul.iso`, 9 componenten, 3 tegels): Galgenbergring getekend en routeerbaar in de emulator (2026-12-19).
+- [ ] Knoop naar andere klassegroep verplaatsen (woonstraat aan serviceknoop).
+- [ ] Klasse C: bestaand segment splitsen (0x04/0x0e/0x10/0x17-gevolgen).
+- [ ] Klasse E: nieuwe randknopen + twins in de buurtegel.
+- [ ] Nieuwe straatnaam zichtbaar maken / vindbaar via 0x0e.
 - [ ] Test D2 in de emulator: serviceweg ten noorden van de auto getekend?
 - [ ] 7 R1-uitzonderingen en 2 P5-klokuitzonderingen bekijken.
 - [ ] `0x02` (zlib)-pad voor kaartpagina's lokaliseren.

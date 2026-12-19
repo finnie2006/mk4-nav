@@ -208,10 +208,15 @@ def main():
                     if 0 <= nb < len(S) and cov[nb]:
                         ends.append(dict(kant=side, aan=attach(grid, segs, S[nb][:2])))
                     else:
-                        ends.append(dict(kant=side, aan=None, osmknoop=wy["nodes"][0 if side == 0 else -1]))
+                        # weguiteinde: sluit aan als er vlakbij een HERE-weg ligt (vervolg in een gedekte OSM-way)
+                        ep = S[kk][:2]
+                        d0 = grid.nearest(ep, 2 * COVER)[0]
+                        ends.append(dict(kant=side, aan=attach(grid, segs, ep) if d0 <= 2 * COVER else None,
+                                         osmknoop=wy["nodes"][0 if side == 0 else -1]))
                 geom = [(S[i][0], S[i][1])] + [pts[k] for k in range(k0, k1 + 1) if S[i][2] < ncum[k] < S[j][2]] + [(S[j][0], S[j][1])]
                 ll = [P.inv(*q) for q in geom]
                 gaps.append(dict(way=wy["id"], hw=tg.get("highway"), naam=tg.get("name"), lengte=round(L, 1),
+                                 van=round(S[i][2], 2), tot=round(S[j][2], 2),
                                  knopen=wy["nodes"][k0:k1 + 1], ends=ends, geom=ll,
                                  tegels=sorted({tile_of_pt(tiles, *q) for q in ll} - {None})))
             i = j + 1

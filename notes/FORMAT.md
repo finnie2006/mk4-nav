@@ -407,7 +407,7 @@ Am Kellerkopf (Wetzlar-west, tegel `0x599d56`) eindigt bij HERE (Q4 2017) doodlo
 | Plaats in P5 | op (x, y) binnen de groep (R2) |
 | Daarna schuiven op | S3, de S4-records erachter, S5, S6, S7, S9, S8, S10–S14 en de tekstblob. Elke pointer wordt per doelsectie omgerekend |
 | Opvulling | na elke sectie nullen tot een veelvoud van 4 (300 van 300 tegels). De tegel blijft minstens zo lang als het origineel (kop +7 = aantal sectoren) |
-| Niet aangeraakt | kopwoorden 0x54–0x73 (+0x58 = oudertegel; 0x60–0x6a onbekend, geen pointers volgens de steekproef). S2 +8 is **geen** pointer (26 % buiten elke sectie). In 1 van de 300 tegels zijn S2 +6 en +8 = 4 (geen geldige S14-offset); die blijven ongemoeid |
+| Niet aangeraakt | kopwoorden 0x54–0x73 (+0x58 = oudertegel; 0x60–0x6a onbekend, geen pointers volgens de steekproef). ~~S2 +8 is geen pointer~~ **Gecorrigeerd in Test E:** S2 +8 is wél een S14-pointer (stadsdeellijst); de waarde 4 betekent "geen lijst". In Test D/D2 is +8 daardoor niet meegeschoven (wijst 0x70 bytes te vroeg); tekenen en routeren hadden daar geen last van |
 
 **Round-trip:** parse en herbouw zonder wijziging geven 2.301 van 2.301 tegels byte-identiek.
 
@@ -496,6 +496,42 @@ Am Kellerkopf (Wetzlar-west, tegel `0x599d56`) eindigt bij HERE (Q4 2017) doodlo
   - een dual-layer DVD-9 met laagovergang, volumelabel `NAV_DB_21734`, blok 0-kop (versie, descriptors);
   - eventuele controles van de unit op schijf-ID of versie zijn niet uitgezocht;
   - branden en testen op echte hardware (de emulator is geen unit).
+
+## Test E: OSM-aanvulling over een gebied (`tools/osmgap.py`, `tools/tile0ins.py`, `tools/osmaanvul.py`, 2026-12-19)
+**Doel:** ontbrekende OSM-autowegen automatisch in de bestaande HERE-tegels zetten (de HERE-kaart blijft het skelet).
+
+### Analyse (`osmgap.py`, Wetzlar 8,42–8,56 × 50,52–50,61; 13 tegels, 8.490 segmenten, 7.179 OSM-autowegen)
+- Een OSM-monster (om de 3 m) is gedekt binnen 12 m van een HERE-segment. Niet-gedekte stukken van ≥ 25 m zijn gaten; gaten die een OSM-knoop delen vormen een component.
+- Overgeslagen: `service=parking_aisle/driveway/drive-through/emergency_access`, `access=private/no`, `area=yes` (1.942 wegen).
+- Resultaat: 980 gaten, 698 componenten, 80,7 km. Daarvan is 69,5 km `service`; `residential` 6,3 km, `secondary` 2,8 km.
+
+| Klasse | Betekenis | Componenten | km |
+|---|---|---|---|
+| A | aanbouw aan 1 bestaande P5-knoop | 108 | 9,7 |
+| B | tussen bestaande knopen | 25 | 2,9 |
+| C | splitsen van een bestaand segment nodig | 422 | 41,9 |
+| D | geen aansluiting | 28 | 2,2 |
+| E | over een tegelgrens / randknoop | 37 | 13,9 |
+| V | vormafwijking van dezelfde straat (geen nieuwe weg) | 78 | 10,3 |
+
+### Nieuw bewezen of afgeleid
+- **S14 (4 B):** per S2-record één eigen record `(tekst, 4, 8)` op S2 +6 (bij wegnummers `(tekst, 4, 16)`). Achteraan in S14 staat een lijst met stadsdeelnamen `(tekst, 4, 0)`.
+- **S2 +8 = S14-pointer naar die stadsdeellijst** (bewezen op 400 tegels): waar S2 +2 een stadsdeel noemt, staat op +8 dezelfde tekst (13.543/13.543); +8 loopt monotoon op. In 127 van de 400 tegels zijn er geen stadsdelen en staat +8 overal op 4. `tile0lay` rekent +8 nu mee om (pointercontrole: +26.178 geldige pointers, geen nieuwe fouten; round-trip 300/300).
+- **S2 is gesorteerd op naam** met accenten als grondletter (ü = u, ö = o); ongenoemde records staan vooraan en het slotrecord achteraan.
+- **Tekstblob:** `Lay.blob_end` = laatste niet-nul byte + 1, dus zonder de afsluitende nul van de laatste tekst. Nieuwe tekst moet met een scheidingsnul beginnen.
+- **Highway → klasse/snelheid** (uit de gedekte segmenten rond Wetzlar; meest voorkomend): residential 5/5, living_street 5/2, service 6/2, unclassified 4/11, tertiary 3, secondary 2, primary 1, trunk/motorway 0.
+- **zlib:** de unit leest elke geldige stroom; `patchimg.pack` kiest nu de kleinste over een paar zlib-instellingen.
+
+### Invoegen (`tile0ins.py` + `osmaanvul.py`)
+- Per tegel één herbouw met alle componenten: knopen op OSM-kruispunten, lussen geknipt met een extra knoop, vorm vereenvoudigd (Douglas-Peucker 1,5 m), bestaande S2 hergebruikt of een nieuwe straat (S2 + S14 + tekst) toegevoegd.
+- Externe verwijzingen in drie stappen over alle tegels samen (gedeelde 0x0e-pagina's; twins tussen twee herbouwde buren via de mapper van die buur).
+- Nog niet: een knoop naar een andere klassegroep verplaatsen (bv. een woonstraat aan een serviceknoop), splitsen van segmenten (C), tegelgrenzen (E).
+
+### Test E (`work/img/test_e_aanvul.iso`): 9 componenten in 3 tegels
+- `0x599d56` (8 segmenten, o.a. Herderstraße, Sudetenweg, Schulstraße), `0x599cdd` (5, o.a. Hans-Joachim-Danckworth-Straße als lus), `0x599d7e` (4, Galgenbergring met nieuwe naam).
+- 216 zlib-pagina's + 3 in-place 0x01-pagina's; alle controles vóór en ná het schrijven slagen.
+- **Emulator (bewezen):** Galgenbergring wordt getekend als lus met aftakking aan de bestaande wijk; het origineel toont daar niets (`work/emu/vgl_e_galgenberg.png`). Op 100 m staan hier in beide images geen labels. Route vanaf de lus naar Aßlar (1,4 km) loopt over de nieuwe segmenten (`work/emu/e_route_*.png`).
+- **Nog niet getoetst:** of de nieuwe naam ergens wordt getoond (op deze schaal geen labels; niet vindbaar via adresinvoer zonder 0x0e).
 
 ## Vergelijking met OpenCarin (2026-12-19)
 

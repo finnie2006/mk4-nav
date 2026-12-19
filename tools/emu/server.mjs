@@ -8,7 +8,8 @@
 import { launch, guard } from './cdp.mjs';
 import { insertDisc, fixedGps } from './conn.mjs';
 const ROOT = new URL('../../', import.meta.url).pathname;
-const map = process.argv[2];
+import path from 'node:path';
+const map = process.argv[2] ? path.resolve(process.argv[2]) : null;   // CDP wil absolute paden
 const sw = process.env.MK4_NAV_SW || ROOT + 'work/fw/NAV_SW(v32).iso';
 const cdp = await launch({});
 const st = await guard(cdp, s => console.log(new Date().toISOString(), s));
@@ -17,7 +18,7 @@ await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 1000
 await cdp.send('Page.navigate', { url: 'https://tools.navx.bimmerz.app/#/emulator' });
 await new Promise(r => setTimeout(r, 6000));
 console.log('pagina geladen');
-const E = { send: cdp.send, ev: async e => (await cdp.send('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true })).result.value };
+const E = { send: cdp.send, ev: async e => (await cdp.send('Runtime.evaluate', { expression: e, returnByValue: true })).result.value };
 for (const t of ['Emulated OS (quick)', 'MK4 (DVD)', '16:9', 'English (UK)'])
   await E.ev(`(()=>{for(const s of document.querySelectorAll('select'))for(const o of s.options)if(o.text.trim()==${JSON.stringify(t)}){s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));return}})()`);
 const d = await cdp.send('DOM.getDocument', { depth: -1, pierce: true });

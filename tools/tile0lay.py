@@ -9,7 +9,7 @@ records en een validator. Zie notes/FORMAT.md, "Test D".
 Pointercatalogus (absolute offsets in de uitgepakte tegel; 0 = geen). Op onze schijf getoetst
 (steekproef van 120 tegels, zie FORMAT.md), oorspronkelijk uit OpenCarin tile00.py (03-road-network.md §6.7):
   S0  +0 tekst, +4 S14             S1  +0 +2 tekst, +4 S0, +6 +8 S14
-  S2  +0 +2 tekst, +4 S1, +6 S14   (S2 +8 is GEEN pointer: 26 % valt buiten elke sectie)
+  S2  +0 +2 tekst, +4 S1, +6 S14, +8 S14 (stadsdeellijst; 4 = geen lijst, in tegels zonder stadsdelen)
   S3  +0 S4, +2 S5  (aantal+1 records; de laatste = einden)
   S4  +0 +2 knoop (S5 of S6), +4 S7, +6 +8 S4, +0x12 S10, +0x14 S12, +0x16 S13, +0x1a S2, +0x1e S11
       (aantal+1 records; de sentinel heeft alleen de einden van S7/S10/S12/S13/S11)
@@ -54,7 +54,13 @@ class Lay:
             return [self.start[k] + RS[k] * i for i in range(self.nrec[k])]
         for o in rec(0): F += [(o, TXT), (o + 4, 14)]
         for o in rec(1): F += [(o, TXT), (o + 2, TXT), (o + 4, 0), (o + 6, 14), (o + 8, 14)]
-        for o in rec(2): F += [(o, TXT), (o + 2, TXT), (o + 4, 1), (o + 6, 14)]
+        for o in rec(2):
+            F += [(o, TXT), (o + 2, TXT), (o + 4, 1), (o + 6, 14)]
+            # +8 = begin van de stadsdeellijst in S14 (tekst gelijk aan +2: 13.543/13.543 in 400 tegels);
+            # in tegels zonder stadsdelen staat er overal 4 (geen pointer, blijft staan)
+            v = struct.unpack_from(">H", u, o + 8)[0]
+            if self.start[14] <= v <= self.end[14] and (v - self.start[14]) % 4 == 0:
+                F += [(o + 8, 14)]
         for o in rec(3): F += [(o, 4), (o + 2, 5)]
         for o in rec(4):
             F += [(o, "N"), (o + 2, "N"), (o + 4, 7), (o + 6, 4), (o + 8, 4), (o + 0x12, 10),
