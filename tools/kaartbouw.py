@@ -168,7 +168,7 @@ def voorcheck(src, job, scan=True, firmware=None, jobs=None):
 
 
 # ------------------------------------------------------------------ 2./3. OSM en gaten
-def osm_en_gaten(src, bbox, naam, bron, job, alles=False):
+def osm_en_gaten(src, bbox, naam, bron, job, alles=False, snap=0.0):
     import osmgap
     job.stap("osm", "OSM-wegen ophalen" if bron in (None, "overpass") else f"OSM-wegen lezen uit {os.path.basename(bron)}")
     if bron in (None, "overpass"):
@@ -185,7 +185,9 @@ def osm_en_gaten(src, bbox, naam, bron, job, alles=False):
     job.stap("gaten", "ontbrekende OSM-wegen bepalen (osmgap)")
     from overpass import OverpassError
     try:
-        d = osmgap.analyse(src, bbox, naam, ways=ways, alles=alles, log=job.log)
+        if snap:
+            job.log(f"aansluiten op de dichtstbijzijnde bestaande knoop tot {snap:g} m (geen segmenten splitsen)")
+        d = osmgap.analyse(src, bbox, naam, ways=ways, alles=alles, log=job.log, snap=snap)
     except OverpassError as e:
         raise Stop(f"Overpass niet bereikbaar ({str(e).splitlines()[0]}); probeer het later opnieuw of kies een lokaal "
                    f".osm/.osm.pbf-bestand")
@@ -308,6 +310,12 @@ def plannen(src, d, W, naam, job, lagen=("wegen", "namen"), comps=None, tegels=N
                 rep = OA.plan_component(ins, t, blk, d, W, cn, proj)
                 gedaan.append(cn)
                 job.log(f"{blk:#x} #{cn}: {rep['segmenten']} segmenten, {rep['lengte_m']} m, {', '.join(rep['namen'])}")
+                for x in rep.get("klasse_aangepast", []):
+                    job.log(f"{blk:#x} #{cn}: {x}", "waarschuwing")
+                for x in R[cn]["aansluitingen"]:
+                    if x.get("gesnapt"):
+                        job.log(f"{blk:#x} #{cn}: aansluiting op knoop {x['knoop']:#x} ({x['naam'] or 'naamloos'}), "
+                                f"{x['gesnapt']:.0f} m verschoven", "waarschuwing")
             except (OA.Overslaan, TI.Fout) as ex:
                 ins.knopen, ins.segs, ins.straten, ins.alle_xy = snap
                 P.overgeslagen.append(dict(component=cn, klasse=R[cn]["klasse"], lengte=R[cn]["lengte"], namen=R[cn]["namen"], reden=str(ex)))
@@ -548,7 +556,7 @@ def run(a):
         sleutel = re.sub(r"[^a-z0-9_-]", "_", a.naam.lower())[:40] + "-" + hashlib.sha1(
             (json.dumps([round(x, 6) for x in bbox]) + str(a.osm and os.path.abspath(a.osm))).encode()).hexdigest()[:8]
         kop["cache_sleutel"] = sleutel
-        d, W = osm_en_gaten(a.src, bbox, sleutel, a.osm, job, alles=a.alles)
+        d, W = osm_en_gaten(a.src, bbox, sleutel, a.osm, job, alles=a.alles, snap=a.snap)
         lagen = a.lagen.split(",")
         P = plannen(a.src, d, W, a.naam, job, lagen=lagen,
                     comps=[int(x) for x in a.comp.split(",")] if a.comp else None, tegels=tegels, poly=poly,
@@ -607,6 +615,9 @@ def parser():
             p.add_argument("--comp", help="alleen deze componentnummers (komma)")
             p.add_argument("--service", action="store_true", help="ook componenten met alleen service-wegen")
             p.add_argument("--alles", action="store_true", help="ook parking_aisle/driveway/private (osmgap --alles)")
+            p.add_argument("--snap", type=float, default=0.0,
+                           help="m: nieuwe weg die midden op een bestaand segment aansluit, op de dichtstbijzijnde knoop "
+                                "van dat segment aansluiten (0 = uit, dan klasse C = overslaan)")
             p.add_argument("--diepte", type=int, default=4, help="maximale verhuisdiepte (ketting)")
             p.add_argument("--test-verhuis", default="", help="TEST: deze tegels (hex) verhuizen ook als ze passen")
     return ap

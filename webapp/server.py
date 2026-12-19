@@ -168,6 +168,11 @@ def start_job(q):
             args += ["--lagen", ",".join(lagen) or "wegen"]
             if q.get("service"):
                 args.append("--service")
+            if q.get("snap"):
+                sn = float(q["snap"])
+                if not 0 < sn <= 100:
+                    raise ValueError("aansluitafstand: 1 tot 100 m")
+                args += ["--snap", f"{sn:g}"]
             if q.get("comp"):
                 if not re.fullmatch(r"[0-9]+(,[0-9]+)*", q["comp"].replace(" ", "")):
                     raise ValueError("componenten: nummers gescheiden door komma's")

@@ -27,6 +27,7 @@ label input:not([type=checkbox]):not([type=radio]), aside > input, .rij input {
   display: block; width: 100%; margin-top: .25rem; padding: .45rem .55rem; border: 1px solid var(--lijn);
   border-radius: 6px; font: inherit; color: var(--inkt); background: var(--wit); }
 label.vink { display: flex; gap: .5rem; align-items: baseline; color: var(--inkt); margin: .35rem 0; }
+label.vink input.kort { display: inline-block; width: 4.2rem; margin: 0; padding: .15rem .35rem; }
 .uit { color: #9aa3ae; }
 button { font: inherit; padding: .45rem .9rem; border-radius: 6px; border: 1px solid var(--lijn); background: var(--wit); cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--zacht); }

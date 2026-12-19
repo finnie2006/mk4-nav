@@ -526,6 +526,7 @@ Am Kellerkopf (Wetzlar-west, tegel `0x599d56`) eindigt bij HERE (Q4 2017) doodlo
 - Per tegel één herbouw met alle componenten: knopen op OSM-kruispunten, lussen geknipt met een extra knoop, vorm vereenvoudigd (Douglas-Peucker 1,5 m), bestaande S2 hergebruikt of een nieuwe straat (S2 + S14 + tekst) toegevoegd.
 - Externe verwijzingen in drie stappen over alle tegels samen (gedeelde 0x0e-pagina's; twins tussen twee herbouwde buren via de mapper van die buur).
 - Nog niet: een knoop naar een andere klassegroep verplaatsen (bv. een woonstraat aan een serviceknoop), splitsen van segmenten (C), tegelgrenzen (E).
+- Benadering voor C (2026-12-20, alleen gereedschap, geen formaatkennis): `osmgap --snap N` zet een aansluiting midden op een segment op het dichtstbijzijnde segmenteind binnen N m (voorkeur voor een eind waarvan de knoopgroep ≤ de klasse van de nieuwe weg); `osmaanvul` geeft een stuk dat op een knoop van een hogere groep aansluit de klasse van die groep. Er verandert niets aan bestaande segmenten, dus geen gevolgen voor 0x04/0x0c/0x0e/0x10. Parklaan Venray (tegel 0x5822da): verschuivingen 19–34 m, dry-run groen; nog niet in de emulator getest (**vermoed** goed, want het is technisch klasse A/B).
 
 ### Test E (`work/img/test_e_aanvul.iso`): 9 componenten in 3 tegels
 - `0x599d56` (8 segmenten, o.a. Herderstraße, Sudetenweg, Schulstraße), `0x599cdd` (5, o.a. Hans-Joachim-Danckworth-Straße als lus), `0x599d7e` (4, Galgenbergring met nieuwe naam).

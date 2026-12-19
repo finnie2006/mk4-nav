@@ -194,7 +194,7 @@ document.querySelectorAll('input[name=osm]').forEach((r) => r.addEventListener("
   $("#osmpad").disabled = document.querySelector('input[name=osm]:checked').value !== "bestand";
   S.laatsteDry = null; zetBouwknop();
 }));
-["#naam", "#osmpad", "#comp", "#tegelids", "#laag-namen", "#service"].forEach((s) =>
+["#naam", "#osmpad", "#comp", "#tegelids", "#laag-namen", "#service", "#snap-aan", "#snap"].forEach((s) =>
   $(s).addEventListener("input", () => { S.laatsteDry = null; zetBouwknop(); }));
 $("#naardryrun").addEventListener("click", () => toon("bouwen"));
 
@@ -208,6 +208,7 @@ function parameters() {
   p.osm = document.querySelector('input[name=osm]:checked').value === "bestand" ? $("#osmpad").value.trim() : "overpass";
   p.lagen = ["wegen"].concat($("#laag-namen").checked ? ["namen"] : []);
   if ($("#service").checked) p.service = true;
+  if ($("#snap-aan").checked) p.snap = Number($("#snap").value) || 40;
   if ($("#comp").value.trim()) p.comp = $("#comp").value.trim();
   return p;
 }

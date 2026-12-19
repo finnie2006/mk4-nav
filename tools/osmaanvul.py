@@ -27,12 +27,9 @@ import tile0edit as T
 import tile0lay as Lm
 import tile0ins as TI
 import patchimg
-from osmgap import Proj
+from osmgap import Proj, HWK
 
 WORK = os.path.join(HERE, "..", "work")
-HWK = dict(motorway=0, trunk=0, primary=1, secondary=2, tertiary=3, unclassified=4, residential=5,
-           living_street=5, service=6, motorway_link=1, trunk_link=1, primary_link=1, secondary_link=2,
-           tertiary_link=3)
 HWV = dict(residential=5, living_street=2, service=2, unclassified=11, tertiary=11, secondary=11, primary=11)
 SPEED = {5: 2, 10: 2, 20: 5, 30: 5, 50: 11, 60: 16, 70: 18, 80: 22, 100: 26, 120: 29, 130: 31}
 SNAP = 5.0       # m: OSM-punten zo dicht bij een aansluitknoop vallen weg
@@ -172,7 +169,7 @@ def plan_component(ins, t, blk, d, W, comp, P):
         if e[1] not in knopen:
             knopen[e[1]] = ins.knoop_nieuw(lokaal(t, *e[2]))
         return knopen[e[1]]
-    n_seg, lengte = 0, 0.0
+    n_seg, lengte, verlaagd = 0, 0.0, []
     for s in stukken:
         tags = s["way"]["tags"]
         hw = tags.get("highway")
@@ -180,6 +177,12 @@ def plan_component(ins, t, blk, d, W, comp, P):
             raise Overslaan(f"highway={hw}")
         k = HWK[hw]
         a, b = kk(s["a"]), kk(s["b"])
+        # een bestaande knoop van een lagere groep (bijv. alleen service-wegen) kan nog niet van groep wisselen:
+        # dit stuk krijgt dan de klasse van die knoop (rijdbaar en routeerbaar, maar minder belangrijk)
+        kg = max([k] + [ins.groep(x) for x in (a, b) if x[0] == "o"])
+        if kg != k:
+            verlaagd.append(f"{tags.get('name') or hw}: klasse {k} -> {kg} (aansluitknoop in groep {kg})")
+            k = kg
         A, B = ins.xy(a), ins.xy(b)
         verts = []
         for lon, lat in s["pts"]:
@@ -212,7 +215,7 @@ def plan_component(ins, t, blk, d, W, comp, P):
             ins.segment(da, db, dv, klasse=k, sjabloon=tpl, s2=s2, snelheid=snelheid(tags, hw), richting=r)
             n_seg += 1
         lengte += t.length([A] + verts + [B])
-    return dict(segmenten=n_seg, nieuwe_knopen=len(knopen), lengte_m=round(lengte),
+    return dict(segmenten=n_seg, nieuwe_knopen=len(knopen), lengte_m=round(lengte), klasse_aangepast=verlaagd,
                 namen=sorted({s["way"]["tags"].get("name") or "-" for s in stukken}))
 
 

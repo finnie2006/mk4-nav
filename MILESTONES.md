@@ -59,7 +59,10 @@ Regels: geen firmwarebytes in Git (ook geen nieuwe in commits), `3bc4553` ongemo
 - [x] S2 +8 = S14-pointer (stadsdeellijst); `tile0lay` rekent hem om. Test D/D2 hebben hier nog de oude, verschoven waarden.
 - [x] Test E (`test_e_aanvul.iso`, 9 componenten, 3 tegels): Galgenbergring getekend en routeerbaar in de emulator (2026-12-19).
 - [ ] Knoop naar andere klassegroep verplaatsen (woonstraat aan serviceknoop).
-- [ ] Klasse C: bestaand segment splitsen (0x04/0x0e/0x10/0x17-gevolgen).
+- [x] Klasse C benaderd: aansluiten op het dichtstbijzijnde segmenteind (`--snap`, UI standaard 40 m); stuk aan een serviceknoop krijgt klasse 6 (dry-run Parklaan Venray groen: 14 segmenten, 1,17 km, 2 namen).
+- [ ] Emulatortest van een snap-image (Parklaan Venray).
+- [ ] Klasse C echt: bestaand segment splitsen (0x04/0x0e/0x10/0x17-gevolgen).
+- [ ] Knoop van klassegroep laten wisselen (dan hoeft een woonstraat aan een serviceknoop niet naar klasse 6).
 - [ ] Klasse E: nieuwe randknopen + twins in de buurtegel.
 - [x] Nieuwe straatnaam vindbaar via adresinvoer: `tools/namen0e.py` (0x0E-rij + 0x0F-blad); Test G: GALGENBERGRING in de Wetzlar-lijst, te kiezen, route berekend (2026-12-19).
 - [ ] Namenindex vervolg: landelijke lijst ("naam, stad"), stadsdeelrijen, huisnummers, overlopende pagina's.

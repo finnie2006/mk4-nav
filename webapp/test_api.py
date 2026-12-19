@@ -112,6 +112,8 @@ def main():
     # pbf-bron die niet bestaat -> nette STOP via validatie
     c, r = req("/api/jobs", dict(GROESBEEK, soort="dryrun", osm="work/osm/niet.osm.pbf"))
     check("ontbrekend OSM-bestand geweigerd", c == 400, r.get("fout"))
+    c, r = req("/api/jobs", dict(GROESBEEK, soort="dryrun", snap=500))
+    check("aansluitafstand > 100 m geweigerd", c == 400, r.get("fout"))
     if a.bouw:
         naam = "api_test_groesbeek"
         c, r = req("/api/jobs", dict(GROESBEEK, soort="bouw", out=naam))

@@ -81,8 +81,13 @@
     <label class="vink"><input type="checkbox" id="laag-namen" checked> Zoekindex (0x0E/0x0F): nieuwe straatnamen vindbaar</label>
     <label class="vink uit" title="nog niet ondersteund"><input type="checkbox" disabled> Huisnummers (0x04): nog niet ondersteund</label>
     <label class="vink"><input type="checkbox" id="service"> Ook componenten met alleen service-wegen</label>
+    <label class="vink"><input type="checkbox" id="snap-aan" checked> Aansluiten op de dichtstbijzijnde bestaande knoop, max.
+      <input id="snap" type="number" min="1" max="100" value="40" class="kort"> m</label>
     <p class="uitleg klein">Ondersteund: klasse A (aanbouw aan één knoop), B (tussen bestaande knopen), D (los).
-      <span class="uit">Klasse C (segment splitsen) en E (over een tegelgrens): nog niet ondersteund, worden overgeslagen.</span></p>
+      Een nieuwe weg die halverwege een bestaande weg aantakt (klasse C) sluit met het vinkje hierboven aan op de
+      dichtstbijzijnde kruising of het dichtstbijzijnde eindpunt van dat wegstuk: bestaande wegen blijven ongewijzigd, de
+      aansluiting ligt op de kaart tot zoveel meter verschoven.
+      <span class="uit">Echt splitsen van een segment en klasse E (over een tegelgrens): nog niet ondersteund, worden overgeslagen.</span></p>
     <label>Alleen deze componenten (optioneel, nummers)
       <input id="comp" placeholder="bijv. 42,61" spellcheck="false">
     </label>

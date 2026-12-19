@@ -78,7 +78,8 @@ python3 webapp/test_api.py --bouw    # plus een echte bouw met nacontrole (~1 mi
 
 ## Grenzen (stand 20-12-2026)
 
-- Alleen OSM-klassen A (aanbouw aan één knoop), B (tussen bestaande knopen) en D (los). C (een segment splitsen) en E (over een tegelgrens) worden overgeslagen.
+- Alleen OSM-klassen A (aanbouw aan één knoop), B (tussen bestaande knopen) en D (los). E (over een tegelgrens) wordt overgeslagen.
+- Klasse C (nieuwe weg takt halverwege een bestaand segment aan): met "Aansluiten op de dichtstbijzijnde bestaande knoop" (standaard aan, max. 40 m; CLI `--snap 40`) sluit de nieuwe weg aan op het dichtstbijzijnde eind van dat segment. Bestaande wegen blijven ongewijzigd; de aansluiting ligt tot die afstand verschoven (staat per aansluiting in het log). Ligt dat eind aan alleen service-wegen (knoopgroep 6), dan krijgt het aansluitende stuk ook klasse 6. Verder dan de grens: overgeslagen.
 - Huisnummers (0x04) worden niet ingebouwd. Nieuwe segmenten krijgen "geen huisnummers".
 - Een nieuwe straatnaam komt alleen in een stadslijst (0x0E/0x0F) die als zlib is opgeslagen. Landelijke lijsten, aliassen en lijsten die overlopen worden niet ondersteund.
 - Verhuizen stopt bij verwijzers waarvan het veld onbekend is, bijvoorbeeld 0x15 of TMC-records met een andere indeling. Het verbindingsnet 0x19 is toegestaan op basis van metingen, maar dat is nog een vermoeden (zie `notes/FORMAT.md`).
