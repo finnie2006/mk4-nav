@@ -38,7 +38,8 @@ Regels: geen firmwarebytes in Git (ook geen nieuwe in commits), `3bc4553` ongemo
 - [ ] OSM-vergelijking schijfbreed (veel tegels, ook buiten NL) en namen/bruggen/kruisingstypes uitzoeken.
 - [x] Testimages gebouwd (`tools/patchimg.py`): `work/img/test_a_zlib.bin` (zlib-tegel opnieuw ingepakt) en `test_b_01naarzlib.bin` (0x01-tegel als zlib).
 - [x] Test A in de NavX-emulator (`test_a2_wetzlar.iso`): opnieuw ingepakte zlib-tegel geaccepteerd, `TEST A …` zichtbaar als straatnaam en wegnummer (2026-12-19).
-- [ ] Test B (`test_b2_usingen.iso`): 0x01-tegel als zlib, zichtbaar?
+- [x] Test B (`test_b2_usingen.iso`): route naar een straat in de omgezette 0x01→zlib-tegel wordt berekend, zonder crash (2026-12-19).
+- [ ] Test B visueel: `TEST B` op de kaart bij Usingen zien (inzoomen bij de bestemming).
 - [ ] `0x02` (zlib)-pad voor kaartpagina's lokaliseren.
 - [ ] Round-trip-test bouwen en eerste kleine patch in NavX Tools verifiëren.
 

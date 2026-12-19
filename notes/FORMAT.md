@@ -328,7 +328,9 @@ Derde image, `test_a2_wetzlar.bin`: het is lastig om in de emulator naar Utrecht
 - er is geen checksum per pagina die dat tegenhoudt;
 - straatnamen én wegnummerschilden op de kaart komen uit de namen van de wegtegel (P4 +0x1a → P2).
 
-Test B in deze vorm: `test_b2_usingen.bin`. Tegel `0x599d9c` (Usingen, ~25 km zuidelijk van de start) stond op de schijf als 0x01. Hij gaat nu als zlib terug (`0x0157` → `0x0257`, zlib 22.435 van 23.544 bytes, 198 namen), met alle straatnamen vervangen door `test b …`.
+Test B in deze vorm: `test_b2_usingen.bin`. Tegel `0x599d9c` (Usingen, ~25 km zuidelijk van de start) stond op de schijf als 0x01. Hij gaat nu als zlib terug (`0x0157` → `0x0257`, zlib 22.435 van 23.544 bytes, 198 namen), met alle straatnamen vervangen door `test b …`. **Resultaat (2026-12-19):** de route van de startpositie naar een straat in Usingen wordt berekend (50 km) en de bestemmingsvlag staat in Usingen, zonder crash of hangen.
+- **Sterk bewijs:** de routeplanner moet het bestemmingssegment uit deze omgezette tegel lezen.
+- **Nog niet gezien:** de namen `TEST B` op de kaart. Op de getoonde schaal staan geen straatnamen of K-wegnummers, en inzoomen bij de bestemming lukte (nog) niet.
 
 Beperkingen:
 - 0x01 pakt ongeveer twee keer zo goed in als zlib. Van de 68 0x01-tegels rond Utrecht passen er maar 4 als zlib in hun eigen blokken.
