@@ -27,6 +27,7 @@ Alle getallen zijn **big-endian** (MIPS).
 - Bewijs: de eerste pagina van DB_1 heeft als eigen pointer `0x40000022`; ook verderop klopt het verschil van precies 0x4e blokken.
 - Op de schijf zit tussen de twee extents 1024 bytes vulling (DB_0 is 1048556,5 sectoren). De eerdere notitie "aaneengesloten" was **fout**.
 - `tools/cpr.py` doet deze vertaling.
+- **Pointeropbouw volgens de firmware (bewezen uit `dbpa` 0x2b4c4 en `db_con` 0xef84):** bestand = `(ptr >> 30) | ((ptr & 0x80) >> 5)` (dus bits 31–30 plus bit 7: maximaal 8 bestanden), blok = `(ptr & 0x3fffff00) >> 8`, aantal blokken = `ptr & 0x7f`. Byte-offset = blokgrootte × blok, lengte = blokgrootte × aantal. De blokgrootte komt uit de DB-descriptor (veld +0x18, standaard 0x800; bij ons 512). DB_1 = bestand 1, dat verklaart "logisch 2³¹".
 
 ### Kop (blok 0)
 - 0x00: eigen pagina (type 0x12), 0x60..0x21f: tabel `(u16 id, u16 grootte)` voor id 1..0x5a (recordgroottes?)
@@ -123,34 +124,50 @@ Dat lon = −30° op x = 0 ligt, zorgt ervoor dat heel West-Europa plus Rusland 
 - Entropie van het gecodeerde deel ≈ 7,56 bit/byte (steekproef van 40): bitgepakt of entropiegecodeerd, niet byte-uitgelijnd. Er staan geen leesbare strings in, dus ook de stringtabel (P14) is gecodeerd.
 - Indeling vanaf het begin (300 van 300 pagina's in de steekproef):
   - 0x00..0x73: kop letterlijk (zelfde als ruw: tabelparen, box, 0x54..0x73).
-  - 0x74: 2 bytes, kleine waarden (7..11, 6..8), bijv. `09 07`. Betekenis onbekend (bitbreedtes?).
+  - 0x74: 2 bytes, waarden 6..15 (steekproef 1.500: 0x74 meestal 7–9, 0x75 meestal 6–8), bijv. `09 07`. Betekenis onbekend; zie hypothese 2 hieronder.
   - 0x76: **P3 letterlijk** (`aantal+1` × 4 bytes; offsets komen overeen met P4/P5 in de kop).
   - daarna: **P9 en P10 letterlijk** (8-byte-records `u32 paginapointer, u16, u16`; alle pointers geldig).
   - daarna: de gecodeerde rest. Vaak begint die met 6-byte-groepen (`0006 xxxx yy1d`, `0007 …`, `0008 …`), anders met `8000 0000 …`.
 - P0..P2 (ruw) is een boom van 10-byte-records; elk record verwijst naar een ouderrecord in de vorige tabel (P2→P1→P0, offsets zoals 0x74/0x7e/0x88 en 0x94/0x9e/…). Vermoedelijk de gebieds-/naamhiërarchie.
 
-**Firmware-onderzoek (Ghidra 12.2 headless, MIPS:BE:32; tools: `tools/os9mod.py`, `tools/os9calls.py`)**
-- `NAV_SW(v32).iso` bevat twee MIPS/OS-9000-families met DB-code: `Mk3/<versie>/BMW*/app_sw/{ssw,bsw,usw}_load` en `V_2/RR/<versie>/BMW*/app_sw/{navboot,bsw2,…}`. **Open vraag: welke daarvan op de MK4 draait.** `V_2/navboot` bevat `dvd`/`dr_atapi`; `Mk3`'s `pbp` rekent pointers om met `(ptr>>8)<<11` (sectoren van 2048 bytes).
-- Elk bestand is een reeks OS-9000-modules (sync `4dad`, naam op +0xc). Let op: `isoinfo -x` gaf verkeerde bytes; pak uit met `7z`.
-- Aanroepconventie (bewezen): `lui at,hi; addiu at,at,lo; addu at,at,s8; jalr at` met s8 = 0x7ff8 (moduleverschuiving), dus doel = 0x7ff8 + (hi<<16) + lo. Ghidra laat dit zien als `(*(code *)(unaff_s8 + X))(…)`. `tools/os9calls.py` bouwt hiermee een aanroepgraaf uit de ruwe bytes.
-- zlib 1.1.3 zit in `V_2`: `db_bh_read`, `db_pub`, `dbq`, `tpd`; in `Mk3`: `db_pub`, `dbq`. Gevolgd via de aanroepgraaf:
-  - `db_bh_read`: `uncompress` wordt alleen aangeroepen door een lezer van gecomprimeerde **bestanden** in blokken met een indextabel (0x64d8); dat is niet de paginadecoder.
-  - `db_pub`: `uncompress` wordt nergens aangeroepen (meegelinkte bibliotheekcode).
-  - `dbq`: `uncompress` wordt aangeroepen door een framelezer (0x3b88c: u16 lengte, vlagbyte met `&7==1` = zlib en bit 3 = bytes inverteren, daarna velden volgens descriptor: type 3 = varint-lengte + bytes, type 0xd = overslaan, anders vaste lengte) en door een codec-wrapper (0x43f10, retourneert 0x6c0 − fout). Geen van beide verwerkt CPR-paginakoppen.
-- Een maskertabel `1,3,7,…` (typisch voor bitlezers) komt alleen voor in de zlib-kopieën, in `ghandler` (videodriver, run-length), `pbp`, `cfzip/cfload`, `dr_video` en `drawer`. In `bsw2` en `navboot` zit verder geen generieke bitlezer (de enige `0xffffffff >> n` zijn soft-float-routines).
-- **Hier loop ik vast:** de plek waar CPR-pagina's (ook de zlib-pagina's 0x02!) worden uitgepakt en waar compressietype 1/2 wordt gesplitst, is nog niet gevonden. Zoekpatronen die niets opleverden: `lhu x,6(y)`+`srl 8`; `lbu 6`+`lbu 7` (alleen zlib/config); vergelijkingen `>>8 == 1/2`; offsets 0x74/0x76; tabelkop-offsets +0x18/+0x1c/+0x20/+0x24.
+**Data-onderzoek: buurtegels (stap 3, `tools/diff01.py`)**
+- Randknopen (P6) in ruwe/zlib-tegels verwijzen met `(buurpagina, offset)` naar 0x01-tegels: 41.453 verwijzingen naar 2.910 0x01-tegels (uit 1.500 bronpagina's).
+- **Bewezen:** alle 41.453 offsets vallen precies op een 16-byte-recordgrens binnen P6 zoals de letterlijke kop van de 0x01-tegel die opgeeft (`P6-offset + 16·k`, `k < aantal`). De kop beschrijft dus de uitgepakte indeling, en na uitpakken is P6 een gewone tabel met 16-byte-records. Alle verwachte coördinaten liggen op het 64-raster en in de tegel (lokaal 0..0x300 of 0..0x600).
+- **Bewezen:** van elke randknoop ligt één coördinaat op de tegelrand (0, 0x300 of 0x600).
+- **Negatief:** de verwachte lokale paren `(u16 x, u16 y)` staan niet letterlijk in de gecodeerde stroom (402 van 41.453, op toevalsniveau). Ook de niet-randcoördinaat staat er niet als veld met vaste breedte (9–16 bits, MSB- of LSB-first) en vaste bitafstand tussen opeenvolgende P6-records: de meest voorkomende afstand komt in maximaal ¼ van de paren terug, en die afstand verschilt per tegel. Dat is ruis. Past bij entropiecodering (Huffman/Rice) of deltas tussen knopen.
+- **Waarneming:** de bytes op 0x74/0x75 hangen omgekeerd samen met de paginagrootte: bij waarde 6–9 zijn tegels gemiddeld ~30 blokken op schijf (~60 uitgepakt); bij 11 ~9; bij 13–15 altijd 1 blok. Geen verband met de tegelgrootte (0x300 of 0x600) en geen vaste relatie met de bitlengte van tabelaantallen (beste: ~31 %).
+
+**Firmware-onderzoek (Ghidra 12.2 headless, MIPS:BE:32; tools: `tools/os9mod.py`, `tools/os9calls.py`, `tools/mipsfix.py`)**
+- De MK4 draait de familie **`V_2/RR`** (keuze van de gebruiker). Varianten: `0101/BMWC01S`, `0101/BMWM01S`, `0102/BMWOCN`, `0103/BMWOCN`. `bsw2` is in 0101/0103 byte-identiek (md5 `5629889d…`) aan het eerder geanalyseerde `mod_bsw2`. Daarnaast `navboot` (120–152 modules, met o.a. kaarttekenaar `drawer`), `gsw_tools`, `ssw_tools`, `bsw_tools` en `loader.ini` (OS-9-bootimage: kernel, drivers, shell; 107–111 modules, niets DB-gerelateerd). `V_2/PSH4` is Windows CE op SH4 (`Nk.fli`), niet de MIPS-navcomputer.
+- Moduletypes (header +0x12): geen trap- of subroutinebibliotheken met DB-code. Wel `Sbrtn`-modules `csl` (C-bibliotheek), `lib_coord` en `picsub`.
+- **DB-architectuur in `bsw2` (bewezen uit strings en aanroepen):**
+  - clients (`dbpa`, `rpmod`, `mm`, `taxi`, `dp`, `gd_*`, `hdl*`, `supervisor`) → `/pipe/dbc_request_pipe` (`dbc`) en `/pipe/db_con_req` (`db_con`).
+  - `db_con` = blokcache en "smart cache" (`pdpu`-partities, route-"corridor", instellingen uit `nav_db.tib`) → `/pipe/db_read_req` → `db_bh_read`.
+  - `db_bh_read` = bestandslezer: verzoek {bestand-id, offset, lengte} → tabel van 25 open bestanden (0x1c bytes per item) → seek + read (0x6864 → 0x64d0). Optioneel loopt dat via **transparante chunkcompressie van een heel bestand** (vlag +8, tabel met chunk-offsets +0xc, chunkgrootte +0x10): de enige zlib-aanroep in deze module. CPR-paginakoppen worden hier niet gelezen.
+  - `db_pub` = blokken kopiëren tussen bestanden (cache-partities vullen); de zlib-code wordt niet aangeroepen.
+  - `dbq` en `tpd` = **TPD**-query-engine (POI, HTML-templates, `compr-type`/`uncompr-max-size` zijn TPD-sleutels). zlib alleen voor TPD-recordbestanden (kop van 4 bytes: u16 lengte, vlagbyte `&7==1` = zlib, bit 3 = bytes inverteren).
+  - zlib-tabellen (lengte-, afstand- en volgordetabel) staan in **alle** RR-varianten alleen in `db_bh_read`, `db_pub`, `dbq` en `tpd` (zlib 1.1.3), plus `drawer`/`ghandler` (zlib 1.2-stijl, voor PNG). Er bestaat geen tweede (eigen) inflate.
+- **Clientkant (bewezen, `dbpa`):** `0x2b4c4` = "pagina vergrendelen" (retour 499 = ok). Die functie rekent de pointer om naar (bestand, offset, lengte) en zoekt de pagina in de gedeelde blokcache (`0x30720`, op bestand + offset). Bij een misser gaat verzoektype 6 naar `db_con`; daarna volgt een pointer in de cache. **Alle 57 aanroepers gebruiken de buffer direct als `pagina + descriptor[0x28]` (de tabelparen)**, zonder naar het compressieveld te kijken. Dus: **in de blokcache staan al uitgepakte pagina's**, en het uitpakken moet gebeuren bij het vullen van de cache (in `db_con` of in de afhandeling van een `db_con`-verzoek).
+- **DB-descriptor (bewezen dat die bestaat, deels ingevuld):** `dbpa` (`gp-0x72c4`) en `db_con` (`gp-0x7e2c`) gebruiken een descriptor met o.a. +4/+8 pointers (wortels), +0x18 blokgrootte, +0x28 offset van de tabelparen in een pagina (= 8), +0x74 kopgrootte, +0x78/+0xa0/+0xa2/+0x166 recordgroottes en +0x197/+0x198/+0x199 vlaggen. Vermoedelijk opgebouwd uit blok 0: vanaf 0xa2 staat daar een lijst `(u16 id, u16 grootte)` met o.a. id 0x0b = 0x74 (precies de kopgrootte van een wegtegel), id 8 = 0x20 (lijnrecord), id 0x0a/0x0c = 6 (vertex) en id 3/5/7 = 8 (knoop).
+- `dbpa` 0xb528 bouwt zelf pagina's op (kop: pointer, type, compressie 0) voor de corridorcache; `dbpa` 0x279ec haalt polylijnen uit een uitgepakte wegpagina, met coördinaten via een functiepointer (`gp-0x7ce4`). Dezelfde bibliotheekfuncties staan statisch gelinkt in `rpmod`, `dbq` en `mm`.
+- **Ghidra-valkuilen die eerdere analyses verstoorden (opgelost/omzeild):**
+  1. De CPU gebruikt `mult`/`multu` met drie operanden (rd≠0, TX39/R4650-stijl). Ghidra ziet dat als ongeldig en kapt de functie af (`halt_baddata`: 59 functies in `dbq`, 46 in `dbpa`, 74 in `rpmod`, …). `tools/mipsfix.py` herschrijft ze naar MIPS32 `mul rd,rs,rt`; daarna 0 afgekapte functies.
+  2. Nabije aanroepen gaan via **`bal`** (PC-relatief). De oude `tools/os9calls.py` miste die, dus de eerdere aanroepgraaf was onvolledig (bijv. de route main → 0x524 → 0xc6c → 0xd10 → 0x6864 → 0x64d0 in `db_bh_read`). De tool is nu uitgebreid.
+  3. PIC-switches (`sltiu ra,t0,N; beq ra,zero,…; bal .+8; sll; addu t0,ra,t0; lw t0,0x14(t0); addu ra,ra,t0; jr ra; nop; N offsets`): Ghidra leest de offsettabel als code. Script `FixSwitch.java` (buiten de repo, in `~/tools/gscripts`) markeert de tabel als data en schrijft jumptable-overrides.
+  4. Sprongen naar de delay slot van een andere sprong (Ultra-C-optimalisatie, vaak `lui rX,0` + `addu rX,rX,gp`): Ghidra breekt daar sommige grote functies op af ("Bad instruction count exceeded"). Nog **niet** opgelost; zie hieronder.
+- **Hier loop ik nu vast:** juist de grootste functies van `db_con` (0x6148, 3,9 KB, en 0x4424, 3,3 KB) en 16 grote functies in `dbpa` (o.a. 0xc828, 0x8574, 0xf2b4) zijn nog niet te decompileren (punt 4 hierboven). Daar moet de cachevulling zitten, en dus de splitsing op compressietype en de 0x01-decoder. Een open puzzel: er is geen bruikbare zlib buiten de vier modules, terwijl 0x02-pagina's (zlib) wel overal gelezen worden. Of die pagina's worden via een route uitgepakt die ik nog niet zie, of de cache vult zich via `db_bh_read`/`db_con` op een manier die nog onbekend is.
 
 **Hypotheses / volgende stappen 0x01**
-1. Eerst de MK4-familie vaststellen. Dan in die familie de **ontvanger van `/pipe/db_read_req`** volgen (`db_con` stuurt, `db_bh_read` antwoordt): de code die een pagina na ontvangst verwerkt, moet het compressieveld lezen.
-2. Zoeken naar de constante 0x60 (de kop van 0x01-pagina's eindigt op 0x74 = 0x60 + 0x14?) en naar het lezen van de twee bytes op 0x74 gevolgd door shifts met variabele breedte (bitbreedtes?).
-3. Aanpak vanuit de data: voor één 0x01-tegel de verwachte uitgepakte tabellen voorspellen uit buurtegels (randknopen in P6 van ruwe/zlib-buren met pointer + offset naar deze tegel geven exacte lokale coördinaten die in de 0x01-stroom moeten zitten) en daarmee de bitbreedte/deltacodering raden.
-4. De descriptor-gestuurde framecodering in `dbq` (varints, typecodes) laat zien dat CARiN zulke schema's gebruikt; blok 0 (0x60..0x21f: `(u16 id, u16 grootte)` voor 90 recordtypes) kan het schema voor 0x01 zijn.
+1. Een rewriter voor sprongen naar delay slots (in `tools/mipsfix.py`: tak B → D, met D = delay slot van P; voor het geval `lui rX,0` + `addu rX,rX,gp` exact: B → D+4 en D+4 → `addu rX,zero,gp`). Daarna `db_con` 0x6148/0x4424 en de grote `dbpa`-functies decompileren, en daarin het compressieveld (pagina +6) of `descriptor`-velden zoeken.
+2. Bytes 0x74/0x75: parameter van een delta-/entropiecodering, bijv. Rice/Golomb-k of bitbreedte voor x- en y-deltas. Dunne tegels (weinig wegen, grote sprongen tussen knopen) hebben hogere waarden. Toetsbaar zodra de stroomindeling bekend is.
+3. De randknopen zijn waarschijnlijk gecodeerd als (zijde, positie langs de zijde), omdat één coördinaat altijd op de rand ligt; dat zou ~2+10 bits per knoop schelen.
+4. Het descriptorschema in blok 0 (`(id, grootte)`-lijst vanaf 0xa2) volledig koppelen aan de descriptorvelden (+0x74 = kop, enz.). Dan zijn ook de recordindelingen van andere paginatypes bekend.
 
 **Bijvangst:** type 0x0b (sectie 12) = index van landenlijsten per beginletter (10-byte-records: paginapointer, teken, offset, aantal); type 0x0a (sectie 11) = landnamen. Tekst is **Latin-1** (`0xf6` = ö).
 
 ## Volgende stappen
-1. **Compressie 0x01** kraken (zie de sectie hierboven voor de stand): 92 % van de wegtegels (en de meeste tegels in Scandinavië) gebruikt die. Waargenomen (type 0x00): de kop 0x00..0x73 is gewoon leesbaar en de tabeloffsets P0..P14 verwijzen naar de *uitgepakte* indeling (grootte `nn*512`). Op 0x74 staat `nn nn` (bijv. `07 07`), direct gevolgd door de klassentabel P3 in letterlijke vorm (bijv. `067c 555c` ×3 …). Daarna komen records met paginapointers + lokale coördinaten (lijkt op P6, compacter). Vermoeden: een veldsgewijze compacte codering van dezelfde tabellen (geen generieke compressor). Aanpak: per tabel de verwachte aantallen uit de kop gebruiken en met ruw/zlib-pagina's van naburige tegels vergelijken.
+1. **Compressie 0x01** kraken (zie de sectie hierboven voor de stand en de hypotheses): 92 % van de wegtegels gebruikt die. Firmwarespoor: sprongen naar delay slots herschrijven en de cachevulling in `db_con` decompileren. Dataspoor: `tools/diff01.py` levert per 0x01-tegel exacte verwachte P6-records.
 2. Overige velden van lijnen/knopen (wegklasse, richting, snelheid, naam-index) via OSM-vergelijking.
 3. Andere lagen (types 0x04, 0x03, 0x02, 0x01, 0x06, 0x16, ...) bekijken: vermoedelijk dezelfde tegelstructuur op grotere schaal (zoomniveaus).
 4. Naamtabellen (straten/plaatsen) en tekencodering.
-5. V32-firmware analyseren (eerst toestemming vragen voor Ghidra).
+5. Firmware (V_2/RR) verder: sprongen naar delay slots herschrijven, daarna de cachevulling in `db_con` en de grote `dbpa`-functies decompileren.

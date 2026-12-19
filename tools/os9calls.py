@@ -1,5 +1,6 @@
 """Aanroepgraaf uit ruwe OS-9000/MIPS-modulebytes: herkent
    lui at,hi ; addiu at,at,lo ; addu at,at,s8 ; jalr at   (doel = S8 + (hi<<16) + lo)
+   en bal (PC-relatieve aanroep, gebruikt voor nabije functies).
 Gebruik: python3 tools/os9calls.py <module> [doel-hex ...]  (zonder doel: top-aangeroepen)"""
 import sys, struct, collections
 S8 = 0x7ff8
@@ -17,6 +18,8 @@ def calls(d):
                     hi = ((W[i - k] & 0xffff) ^ 0x8000) - 0x8000; break
             if any(W[i + k] == 0x003e0821 for k in (1, 2)):
                 out.append((i * 4, (S8 + (hi << 16) + lo) & 0xffffffff))
+        elif (w & 0xffff0000) == 0x04110000:                  # bal (PC-relatief)
+            out.append((i * 4, i * 4 + 4 + ((((w & 0xffff) ^ 0x8000) - 0x8000) << 2)))
     return out
 
 if __name__ == "__main__":
