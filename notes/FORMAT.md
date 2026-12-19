@@ -546,6 +546,25 @@ Am Kellerkopf (Wetzlar-west, tegel `0x599d56`) eindigt bij HERE (Q4 2017) doodlo
   - **Routeren:** met de auto op het nieuwe zuidelijke stuk (50,56345 / 8,48657) en bestemming Aßlar toont de nav als huidige straat "DILLFELD, WETZLAR", 600 m tot een rotonde (links) en 2,5 km in totaal. De witte routelijn begint bij de auto op het nieuwe segment (`work/emu/f_route_op_nieuw_x3.png`). De serviceweg wordt niet gebruikt, zoals verwacht bij klasse 6.
   - Op het uiterste eindpunt (50,56310 / 8,48672) koppelt de nav de auto aan de nabije B49-oprit, terwijl de route toch over Dillfeld loopt (`work/emu/f_route_x3.png`). Dat is map-matching, geen fout in de kaart.
 
+### Test G (`work/img/test_g_namen.iso`, op basis van Test E): Galgenbergring vindbaar via adresinvoer (`tools/namen0e.py`)
+- **Opzet:** stap 1 uit `notes/ONTWERP-namenindex.md`.
+  - In de Wetzlar-lijst (0x0E `0x6233d`) is één T0-rij ingevoegd op index 1451, tussen `gaensweide` en `gänsweide`. Daarbij horen één T1 (op 577, +3 = 0) en één T2 (op 829): de run `0x599d7e` S4 `0x2cc4`, 4 segmenten, huisnummers `7fff×4`. De naam staat achteraan in de tekst (+15 B).
+  - 0x0F: het Wetzlar-`g`-blad (`0x30020+0x7f98`) krijgt aantal 74 → 75. Van de 214 bladeren naar deze pagina hoeft er geen te verschuiven.
+- **Bewezen op deze pagina:**
+  - Parsen en opnieuw opbouwen zonder wijziging is byte-identiek. De tekst begint direct na T2, de tekstpointers zijn absolute pagina-offsets en tussen T1 en T2 zit opvulling tot een veelvoud van 4.
+  - Test E had deze pagina al gewijzigd (verschoven runs), dus de bouw moet op dat image voortbouwen.
+- **Ruimte:** de 0x0E-pagina wordt 17.324 van 17.400 B zlib (76 B over), de 0x0F-pagina 17.979 van 19.448 B.
+- **Controles vóór en na het schrijven, alle in orde:**
+  - alle 1.522 oude rijen zijn ongewijzigd (naam, vlag, B, stadsdeel, links);
+  - de T1-invarianten gelden en het blad is gesorteerd;
+  - de nieuwe T2 wijst naar 4 segmenten met de naam `galgenbergring`;
+  - alle 214 bladeren dekken dezelfde namen, plus de nieuwe.
+- **Emulator (bewezen, 2026-12-19):**
+  - Deutschland → WETZLAR → Road → `G` geeft de lijst GABELSBERGERSTRASSE, GABRIELSTRASSE, GAENSWEIDE NAUBORN, **GALGENBERGRING** (`work/emu/g_lijst_gal_x3.png`).
+  - Kiezen werkt zonder crash; Destination input toont dan WETZLAR / GALGENBERGRING (`g_bestemming.png`).
+  - Dest. guide berekent een route vanaf de standaardpositie (3,8 km). Met de auto ~200 m westelijker staat de vlag op het overzicht bij de lus (`g_vlag_overzicht_x3.png`). Op 100 m staat de lus in beeld; de vlag is daar niet apart vastgelegd.
+- **Nog niet:** de landelijke lijst ("galgenbergring, wetzlar"), stadsdeelrijen, huisnummers en pagina's die overlopen.
+
 ## Vergelijking met OpenCarin (2026-12-19)
 
 [fdemusso/OpenCarin](https://github.com/fdemusso/OpenCarin) (MIT) is een groot Engelstalig/Italiaans project voor hetzelfde CARiN-formaat (MK3/MK4, Renault CNI1, VDO). Het is gekloond in `work/opencarin` (commit `5509b30`, buiten git). Let op: die repo bevat zelf firmwarebinaries (`firmware_extracted/`, `*.asm`) en een hardcoded tekentabel (`CHARMAP` in `carin/parser/cf1/constants.py`). Daarom nemen we er **geen bestanden of blobs** uit over. Hun "DVD 21734" is onze schijf (`11-writer-design.md` noemt `High_2019_WE_SC_SL.bin`; de aantallen per type zijn gelijk).
