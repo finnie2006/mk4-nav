@@ -36,7 +36,8 @@ Regels: geen firmwarebytes in Git (ook geen nieuwe in commits), `3bc4553` ongemo
 - [ ] Orakelchecks uit OpenCarin overnemen in `dec01.invariants` (S2+0x0e: eerste record expliciet, nooit gelijk aan vorige, terminator 0; S3 binnen bbox; namen op stringbegin; S2+8 op e4-grens).
 - [x] Eerste OSM-vergelijking (`tools/osmcmp.py`, Utrecht en Oudenrijn).
 - [ ] OSM-vergelijking schijfbreed (veel tegels, ook buiten NL) en namen/bruggen/kruisingstypes uitzoeken.
-- [ ] Eerste schrijftest voor de NavX-emulator: één tegel aanpassen en als CF=2 terugzetten.
+- [x] Testimages gebouwd (`tools/patchimg.py`): `work/img/test_a_zlib.bin` (zlib-tegel opnieuw ingepakt) en `test_b_01naarzlib.bin` (0x01-tegel als zlib).
+- [ ] Testimages in de NavX-emulator draaien en uitkomst vastleggen (naam zichtbaar? crash?).
 - [ ] `0x02` (zlib)-pad voor kaartpagina's lokaliseren.
 - [ ] Round-trip-test bouwen en eerste kleine patch in NavX Tools verifiëren.
 

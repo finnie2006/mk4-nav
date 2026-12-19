@@ -310,6 +310,22 @@ Getoetst op twee tegels:
 
 Uitvoer staat in `work/osm_utrecht.txt`, `work/osm_oudenrijn.txt` en `work/osm/<blk>_{schijf,osm}.geojson`. Die bestanden blijven buiten git, omdat het schijfdata zijn.
 
+## Schrijftest voor de emulator (`tools/patchimg.py`, 2026-12-19, nog niet getest)
+
+`patchimg.py` kopieert het image en vervangt in één wegtegel een straatnaam door een even lange naam. De offsets schuiven dus niet, en pointer, type en lengte van de pagina blijven gelijk. Daarna zet het de pagina terug als zlib (`0x02nn`, nn = aantal uitgepakte blokken), leest hem uit het nieuwe image terug en vergelijkt hem. Met `cmp` gecontroleerd: alle verschillen met het origineel liggen binnen de gepatchte pagina.
+
+Twee images, in `work/img/`:
+
+| Image | Tegel | Wijziging | Wat het test |
+|---|---|---|---|
+| `test_a_zlib.bin` | `0x586df4` (Oudenrijn, was al zlib) | `mercatorlaan` → `testlaan mk4`; zlib 13.892 van 14.328 bytes | Accepteert de unit een opnieuw ingepakte zlib-tegel? Hebben pagina's geen checksum? |
+| `test_b_01naarzlib.bin` | `0x586e35` (Kanaleneiland/Oog in Al, was 0x01) | `beethovenlaan` → `testlaan mk4b`; zlib 19.080 van 19.448 bytes | Kan een 0x01-tegel als zlib terug (onze uitgepakte bytes zijn wat de firmware verwacht)? |
+
+Beperkingen:
+- 0x01 pakt ongeveer twee keer zo goed in als zlib. Van de 68 0x01-tegels rond Utrecht passen er maar 4 als zlib in hun eigen blokken.
+- Groeien kan alleen door verwijzingen te herschrijven: in 0x0e, P6-buren, het rooster 0x09 en 0x03 S8.
+- Naar verwachting verandert alleen het kaartlabel. Zoeken op straatnaam loopt via 0x0e en de tries en toont dus nog de oude naam.
+
 ## Vergelijking met OpenCarin (2026-12-19)
 
 [fdemusso/OpenCarin](https://github.com/fdemusso/OpenCarin) (MIT) is een groot Engelstalig/Italiaans project voor hetzelfde CARiN-formaat (MK3/MK4, Renault CNI1, VDO). Het is gekloond in `work/opencarin` (commit `5509b30`, buiten git). Let op: die repo bevat zelf firmwarebinaries (`firmware_extracted/`, `*.asm`) en een hardcoded tekentabel (`CHARMAP` in `carin/parser/cf1/constants.py`). Daarom nemen we er **geen bestanden of blobs** uit over. Hun "DVD 21734" is onze schijf (`11-writer-design.md` noemt `High_2019_WE_SC_SL.bin`; de aantallen per type zijn gelijk).

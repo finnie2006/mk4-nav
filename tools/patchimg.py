@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Maak een gepatcht schijf-image met aangepaste wegtegels (type 0x00), voor tests in een emulator.
+
+  python3 tools/patchimg.py --out work/img/test.bin --rename 586df4:mercatorlaan="testlaan mk4"
+
+Per --rename BLK:OUD=NIEUW: de pagina op blok BLK wordt uitgepakt (ruw, zlib of 0x01), de
+string OUD (precies één keer, tussen nul-bytes) wordt vervangen door NIEUW (even lang, dus geen
+verschuivende offsets), en de pagina gaat terug als **zlib (compressie 0x02nn)** in dezelfde blokken.
+Pointer, type en lengte (en dus elke verwijzing naar de pagina) blijven gelijk; nn = het aantal
+uitgepakte blokken (gelijk aan de lage byte van het oude compressieveld). Past de zlib-stroom niet in
+de bestaande blokken, dan stopt het script.
+
+Het bronimage wordt niet gewijzigd: het wordt eerst gekopieerd naar --out (plus een .cue).
+Na het schrijven wordt elke pagina via CPR uit het nieuwe image teruggelezen en vergeleken.
+Het resultaat bevat HERE-data: alleen lokaal gebruiken (work/ staat in .gitignore).
+"""
+import argparse, os, shutil, struct, sys, zlib
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import cpr
+from cpr import CPR, img_offset
+from walk import load as load_idx
+
+
+def unpack(c, blk, n, comp):
+    raw = c.read(blk * 512, n * 512)
+    if comp >> 8 == 2:
+        return raw[:8] + zlib.decompress(raw[8:])
+    if comp >> 8 == 1:
+        import dec01
+        return bytes(dec01.decode(raw)[0])
+    return raw
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--src", default=cpr.IMG)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--rename", action="append", required=True, metavar="BLK:OUD=NIEUW")
+    a = ap.parse_args()
+    if os.path.abspath(a.out) == os.path.abspath(a.src):
+        sys.exit("--out mag niet het bronimage zijn")
+    idx = {r[0]: r for r in load_idx()}
+    c = CPR(a.src)
+    patches = []
+    for spec in a.rename:
+        b, rest = spec.split(":", 1)
+        old, new = rest.split("=", 1)
+        blk = int(b, 16)
+        _, ty, comp, n = idx[blk]
+        if ty != 0:
+            sys.exit(f"{blk:#x} is geen wegtegel (type {ty:#x})")
+        u = unpack(c, blk, n, comp)
+        o, nw = b"\0" + old.encode("latin-1") + b"\0", b"\0" + new.encode("latin-1") + b"\0"
+        if len(o) != len(nw):
+            sys.exit(f"{old!r} en {new!r} zijn niet even lang")
+        if u.count(o) != 1:
+            sys.exit(f"{old!r} staat {u.count(o)} keer in {blk:#x} (moet 1 zijn)")
+        u2 = bytearray(u.replace(o, nw))
+        units = comp & 0xff
+        assert len(u2) == units * 512, (len(u2), units)
+        u2[6:8] = struct.pack(">H", 0x200 | units)
+        z = zlib.compress(bytes(u2[8:]), 9)
+        room = n * 512 - 8
+        if len(z) > room:
+            sys.exit(f"{blk:#x}: zlib {len(z)} bytes past niet in {room}")
+        page = bytes(u2[:8]) + z + b"\0" * (room - len(z))
+        patches.append((blk, n, comp, page, bytes(u2), old, new))
+        print(f"{blk:#x}: {old!r} -> {new!r}, compressie {comp:#06x} -> {0x200 | units:#06x}, "
+              f"zlib {len(z)}/{room} bytes")
+    c.f.close()
+
+    if not os.path.exists(a.out):
+        os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+        print(f"kopieer image naar {a.out} ...", flush=True)
+        shutil.copyfile(a.src, a.out)
+    elif os.path.getsize(a.out) != os.path.getsize(a.src):
+        sys.exit("--out bestaat al maar heeft een andere grootte")
+    with open(a.out, "r+b") as f:
+        for blk, n, comp, page, u2, *_ in patches:
+            f.seek(img_offset(blk * 512))
+            f.write(page)
+    cue = os.path.splitext(a.out)[0] + ".cue"
+    open(cue, "w").write(f'FILE "{os.path.basename(a.out)}" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n')
+
+    # controle: teruglezen uit het nieuwe image
+    c2 = CPR(a.out)
+    for blk, n, comp, page, u2, old, new in patches:
+        ty, cf, raw = c2.page((blk << 8) | n)
+        assert raw == page and cf == 0x200 | (comp & 0xff)
+        assert raw[:8] + zlib.decompress(raw[8:]) == u2
+        # de pagina na deze moet nog op zijn plek staan
+        nxt = c2.read((blk + n) * 512, 4)
+        assert int.from_bytes(nxt, "big") >> 8 == blk + n, "volgende pagina niet gevonden"
+    print(f"klaar: {a.out} (+ {os.path.basename(cue)}); {len(patches)} pagina('s) gecontroleerd")
+
+
+if __name__ == "__main__":
+    main()

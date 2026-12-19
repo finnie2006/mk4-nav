@@ -37,6 +37,7 @@ De volledige formaatbeschrijving staat in [notes/FORMAT.md](notes/FORMAT.md), me
 | `dec01.py` | Decoder voor compressie 0x01 (types 0x00, 0x0e, 0x14–0x1e). `dec01.py <blok-hex>` pakt één pagina uit. `dec01.py check --sample 200` is een snelle controle (~1,5 min, waarvan ~85 s voor de buurtest van type 0); zonder opties worden alle pagina's gecontroleerd. Zie `check --help`. |
 | `cmp_opencarin.py` | Vergelijkt `dec01.py` byte voor byte met de CF=1-decoders van OpenCarin (kloon buiten git in `work/opencarin`; niets daarvan zit in deze repo). |
 | `osmcmp.py` | Vergelijkt de wegen van één wegtegel met OpenStreetMap (Overpass, cache in `work/osm/`): kruistabellen per veld en GeoJSON-lagen. `osmcmp.py 52.0907 5.1214`. |
+| `patchimg.py` | Maakt een gepatchte kopie van het image (straatnaam in een wegtegel vervangen, pagina terug als zlib) voor tests in de emulator. |
 | `diff01.py` | Leidt per 0x01-tegel de exacte verwachte randknopen af uit alle ruwe/zlib-buurtegels (het oorspronkelijke testorakel; traag). |
 | `mipsfix.py` | Maakt een kopie van een firmwaremodule leesbaar voor Ghidra: drie-operand-`mult` → `mul`, en met `--ds` sprongen naar delay slots herschrijven. Elke patch komt in `<uitvoer>.log`. |
 | `os9mod.py` | Splitst een OS-9000-bestand in losse modules. |

@@ -14,6 +14,15 @@ DB1_BASE  = 1 << 31                       # logische offset van DB_1
 DB_SIZE   = DB1_BASE + DB1_SIZE             # logische grootte (incl. het gat)
 
 
+def img_offset(off):
+    """Byte-offset in het image van logische offset off (niet over een bestandsgrens heen)."""
+    if off < DB0_SIZE:
+        return DB0_START + off
+    if off >= DB1_BASE:
+        return DB1_START + off - DB1_BASE
+    raise ValueError(f"offset {off:#x} ligt in het gat tussen DB_0 en DB_1")
+
+
 class CPR:
     def __init__(self, img=IMG):
         self.f = open(img, "rb")
