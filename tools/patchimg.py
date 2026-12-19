@@ -2,6 +2,7 @@
 """Maak een gepatcht schijf-image met aangepaste wegtegels (type 0x00), voor tests in een emulator.
 
   python3 tools/patchimg.py --out work/img/test.bin --rename 586df4:mercatorlaan="testlaan mk4"
+  python3 tools/patchimg.py --out work/img/test.bin --alle-namen "599d2f:test a "
 
 Per --rename BLK:OUD=NIEUW: de pagina op blok BLK wordt uitgepakt (ruw, zlib of 0x01), de
 string OUD (precies één keer, tussen nul-bytes) wordt vervangen door NIEUW (even lang, dus geen
@@ -36,27 +37,59 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--src", default=cpr.IMG)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--rename", action="append", required=True, metavar="BLK:OUD=NIEUW")
+    ap.add_argument("--rename", action="append", default=[], metavar="BLK:OUD=NIEUW")
+    ap.add_argument("--alle-namen", action="append", default=[], metavar="BLK:TEKST",
+                    help="vervang elke straatnaam (>= 4 tekens) van de tegel door TEKST, herhaald tot dezelfde lengte")
     a = ap.parse_args()
+    if not a.rename and not a.alle_namen:
+        sys.exit("geef --rename en/of --alle-namen")
     if os.path.abspath(a.out) == os.path.abspath(a.src):
         sys.exit("--out mag niet het bronimage zijn")
     idx = {r[0]: r for r in load_idx()}
     c = CPR(a.src)
     patches = []
-    for spec in a.rename:
+    edits = {}                                   # blok -> lijst (offset, oud, nieuw)
+    pages = {}
+    for spec in a.rename + a.alle_namen:
         b, rest = spec.split(":", 1)
-        old, new = rest.split("=", 1)
         blk = int(b, 16)
         _, ty, comp, n = idx[blk]
         if ty != 0:
             sys.exit(f"{blk:#x} is geen wegtegel (type {ty:#x})")
-        u = unpack(c, blk, n, comp)
-        o, nw = b"\0" + old.encode("latin-1") + b"\0", b"\0" + new.encode("latin-1") + b"\0"
-        if len(o) != len(nw):
-            sys.exit(f"{old!r} en {new!r} zijn niet even lang")
-        if u.count(o) != 1:
-            sys.exit(f"{old!r} staat {u.count(o)} keer in {blk:#x} (moet 1 zijn)")
-        u2 = bytearray(u.replace(o, nw))
+        if blk not in pages:
+            pages[blk] = unpack(c, blk, n, comp)
+        u = pages[blk]
+        E = edits.setdefault(blk, [])
+        if spec in a.rename:
+            old, new = rest.split("=", 1)
+            o = b"\0" + old.encode("latin-1") + b"\0"
+            if len(old) != len(new):
+                sys.exit(f"{old!r} en {new!r} zijn niet even lang")
+            if u.count(o) != 1:
+                sys.exit(f"{old!r} staat {u.count(o)} keer in {blk:#x} (moet 1 zijn)")
+            E.append((u.index(o) + 1, old, new))
+        else:
+            from page0 import Page0              # namen via P4 +0x1a -> P2 -> naamoffset
+            p = Page0(u)
+            p2, n2 = p.tab[2]
+            offs = set()
+            for ln in p.lines():
+                r2 = struct.unpack_from(">H", ln["raw"], 0x1a)[0]
+                if p2 <= r2 < p2 + 10 * n2:
+                    offs.add(struct.unpack_from(">H", u, r2)[0])
+            for o in sorted(offs):
+                if o >= len(u) or o < 0x74:
+                    continue
+                e = u.index(0, o)
+                old = u[o:e].decode("latin-1")
+                if len(old) >= 4 and old.isprintable():
+                    E.append((o, old, (rest * (len(old) // len(rest) + 1))[:len(old)]))
+    for blk, E in edits.items():
+        _, ty, comp, n = idx[blk]
+        u2 = bytearray(pages[blk])
+        for o, old, new in E:
+            assert u2[o:o + len(old)] == old.encode("latin-1")
+            u2[o:o + len(old)] = new.encode("latin-1")
         units = comp & 0xff
         assert len(u2) == units * 512, (len(u2), units)
         u2[6:8] = struct.pack(">H", 0x200 | units)
@@ -65,9 +98,9 @@ def main():
         if len(z) > room:
             sys.exit(f"{blk:#x}: zlib {len(z)} bytes past niet in {room}")
         page = bytes(u2[:8]) + z + b"\0" * (room - len(z))
-        patches.append((blk, n, comp, page, bytes(u2), old, new))
-        print(f"{blk:#x}: {old!r} -> {new!r}, compressie {comp:#06x} -> {0x200 | units:#06x}, "
-              f"zlib {len(z)}/{room} bytes")
+        patches.append((blk, n, comp, page, bytes(u2), None, None))
+        print(f"{blk:#x}: {len(E)} namen vervangen (bijv. {E[0][1]!r} -> {E[0][2]!r}), "
+              f"compressie {comp:#06x} -> {0x200 | units:#06x}, zlib {len(z)}/{room} bytes")
     c.f.close()
 
     if not os.path.exists(a.out):

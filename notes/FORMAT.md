@@ -321,6 +321,8 @@ Twee images, in `work/img/`:
 | `test_a_zlib.bin` | `0x586df4` (Oudenrijn, was al zlib) | `mercatorlaan` → `testlaan mk4`; zlib 13.892 van 14.328 bytes | Accepteert de unit een opnieuw ingepakte zlib-tegel? Hebben pagina's geen checksum? |
 | `test_b_01naarzlib.bin` | `0x586e35` (Kanaleneiland/Oog in Al, was 0x01) | `beethovenlaan` → `testlaan mk4b`; zlib 19.080 van 19.448 bytes | Kan een 0x01-tegel als zlib terug (onze uitgepakte bytes zijn wat de firmware verwacht)? |
 
+Derde image, `test_a2_wetzlar.bin`: het is lastig om in de emulator naar Utrecht te navigeren (de standaardpositie ligt bij Wetzlar, 50°34′07″N 8°30′26″O). Daarom zijn in de zlib-tegel `0x599d2f` op die positie alle **102 straatnamen** vervangen door `test a test a …` (`--alle-namen`, via P4 +0x1a → P2 → naamoffset). Zlib past: 19.400 van 19.960 bytes. Rond Wetzlar zijn alle wegtegels zlib; de dichtstbijzijnde 0x01-tegel die als zlib past (`0x599d9c`) ligt 25 km zuidelijker.
+
 Beperkingen:
 - 0x01 pakt ongeveer twee keer zo goed in als zlib. Van de 68 0x01-tegels rond Utrecht passen er maar 4 als zlib in hun eigen blokken.
 - Groeien kan alleen door verwijzingen te herschrijven: in 0x0e, P6-buren, het rooster 0x09 en 0x03 S8.
