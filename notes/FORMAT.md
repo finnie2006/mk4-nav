@@ -609,8 +609,22 @@ Am Kellerkopf (Wetzlar-west, tegel `0x599d56`) eindigt bij HERE (Q4 2017) doodlo
 ### Verplaatsen naar meer blokken: inventaris (2026-12-19, deels bewezen)
 - **Geen vrije ruimte:** pagina's liggen aaneengesloten en elke sectie `[B, C]` heeft één type. Groeien kan dus alleen door de tegel elders neer te zetten en alle `(blok<<8)|n`-verwijzingen om te zetten.
 - **Schijf:** DB_1 is het laatste bestand; het image eindigt precies op de laatste pagina (`0x6e2916`, type 6). Een DVD5 (2.298.496 sectoren) heeft nog ~32 MB over. Blok 0 bevat **geen** veld met de databasegrootte of het laatste blok (gezocht op eindblok, groottes en aantal pagina's).
-- **Ruimtelijke index (bewezen voor `0x582fe9`):** index-knoop `0x3415c1` (type 0x09, sectie 1) bevat de tegelpointer `582fe91f` in een **oplopend gesorteerde** lijst (`582f9e0e 582fac21 582fe91f 5830080d …`). Of de firmware op die volgorde rekent, is open.
-- **Groottegrens (vermoed):** de grootste uitgepakte pagina is bij bijna elk type exact 96 blokken; `0x60` staat in blok 0 op +0x08 en +0x22 (`d16`). Vermoedelijk de maximale paginagrootte (buffer).
+- **Ruimtelijke index (bewezen voor `0x582fe9`):** index-knoop `0x3415c1` (type 0x09, sectie 1, zlib, 2 blokken) bevat de tegelpointer `582fe91f`. De eerdere notitie "oplopend gesorteerd" klopte niet; zie hieronder.
+- **Groottegrens (vermoed):** de grootste uitgepakte pagina is bij bijna elk type exact 96 blokken; `0x60` staat in blok 0 op +0x08 en +0x22 (`d16`). Vermoedelijk de maximale paginagrootte (buffer). Dat `d16` een subversie is, blijft ook mogelijk; we houden 96 blokken aan als harde grens.
+
+### Kan een tegel achteraan DB_1 staan? Ghidra- en data-onderzoek (2026-12-19)
+- **Opbouw van een 0x09-knoop (bewezen op `0x3415c1`):** het tabelpaar op +8 is `(0x14, 0x400)`: 1.024 u16 = 512 cellen `(begin, eind)`, elk een **inclusief offsetbereik** in de pointerlijst. Het tabelpaar op +0xc is `(0x814, 0x63)`: 99 tegelpointers van 4 B. Een cel wijst dus direct naar zijn pointers; de lijst wordt niet op pointerwaarde doorzocht.
+- **Volgorde (bewezen, alle 29.909 0x09-pagina's):** van de knopen met ≥ 2 pointers zijn er **5.781 niet gesorteerd** en 1.157 wel. Binair zoeken op blok of pointer zou het origineel al breken, dus de firmware rekent niet op die volgorde.
+- **Pointerbits (bewezen, `dbpa`/`db_con`):** bestand = bits 31–30 plus bit 7, blok = bits 29–8 (22 bits, per bestand), aantal = bits 6–0 (max 127). Er zijn geen andere vlaggen. In DB_1 (bestand 1) is blok `0x2e2917..0x3fffff` vrij in de pointerruimte (~585 MB bij 512-byteblokken).
+- **Sorteren in de firmware:** `dbpa` heeft vergelijkingsfuncties op (bestand, blok, u16) (`FUN_0001acec`; `s8+0x12cfc` / `+0x12cb8`). Die worden alleen meegegeven aan `0x2b088(verzameling, 8, cmp)`: een gesorteerde verzameling **in RAM** van op te halen pagina's. Dat werkt voor elke pointerwaarde.
+- **Bereikcontrole op bloknummer:** de enige gevonden is het "venster" in `dbpa` (`FUN_00030720/00030924/00030b48`, gp−0x72c8 +0x30/+0x38/+0x3c). Als het venster actief is en de pagina erbinnen valt, volgt een apart pad; anders gaat de pagina via de gewone blokcache. Het venster wordt gezet door `FUN_0002cb28`, samen met `desc+0x0c..0x12`, bij het wisselen van gegevensbron. Het is geen sectiegrens.
+- **Sectietabel (blok 0 +0x220):** de descriptorbouw (`db_bh_read` `FUN_000041a0`) gebruikt hem niet. `0x220` komt in `db_pub/db_con/dbpa/dbc/dbq` alleen voor als OS-9-opstartargument. Er is geen code gevonden die secties van B tot C afloopt. Lijsten zijn expliciet gekoppeld (0x0e +0x28/+0x2c volgende/vorige, S6-buren, 0x09-cellen).
+- **Boomwandeling in `dbpa` (`FUN_00005bbc`):** records van `desc+0x70` (= id 0x29, 12 B) met de pointer op +0 en de vlag knoop/blad op +5. De wandeling is lineair en recursief, zonder zoeken op waarde.
+- **Firmware-tekstdecoder:** codes `0x1c..0x20` geven een index (v−0x21)·0x20 vóór de woordenboekbuffer. `enc01` gebruikt alleen `0x21..0x26`.
+- **Conclusie (sterk vermoed, niet bewezen):** er is geen blokkade gevonden voor een tegel achteraan DB_1. De index wijst via expliciete pointers, de volgorde is vrij en er is geen sectiecontrole gevonden. Voorbehoud:
+  - niet alle modules zijn gedecompileerd (`navboot`, `gsw_tools`, `ssw_tools`, `0102`, delen van `BMWM01S`);
+  - de 0x02-dispatch in `db_pub` (0x2a48) en enkele functies in `db_con`/`dbpa` crashen de decompiler;
+  - het definitieve bewijs is een test in de emulator, die de echte firmware draait.
 
 ## Vergelijking met OpenCarin (2026-12-19)
 
