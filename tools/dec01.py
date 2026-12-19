@@ -216,6 +216,8 @@ def decode0(src, version=0x1b, d16=9):
             put16(o + 4, P[4][0] + r(wP4) * SZ["p4"])
             if k == 6:
                 struct.pack_into(">I", out, o + 8, r(32))
+                # bitpositie + breedte van de twin-offset, voor in-place patches (tools/osminject.py)
+                info.setdefault("p6twin", {})[o] = (br.p, 14 if d16 < 9 else 16)
                 put16(o + 12, r(14 if d16 < 9 else 16))
             prev = o
     # P7 vertices

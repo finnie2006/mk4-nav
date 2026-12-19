@@ -95,29 +95,54 @@ def main():
     schrijf(a.src, a.out, nieuw, idx)
 
 
-def schrijf(src, out, nieuw, idx=None):
-    """Zet uitgepakte wegtegels {blok: bytes} als zlib (0x02nn) terug in een kopie van src.
+def pack(blk, u, idx):
+    """Pak een uitgepakte pagina als zlib (0x02nn) in voor de bestaande blokken van blk.
+    nn = aantal uitgepakte blokken (len(u) / 512; mag groeien). Geeft (pagina, compveld, zlib-lengte)
+    of gooit ValueError als het niet past."""
+    _, ty, comp, n = idx[blk]
+    u2 = bytearray(u)
+    if len(u2) % 512:
+        raise ValueError(f"{blk:#x}: uitgepakte lengte {len(u2)} is geen veelvoud van 512")
+    units = len(u2) // 512
+    if units > 0xff:
+        raise ValueError(f"{blk:#x}: {units} uitgepakte blokken past niet in het compressieveld")
+    u2[6:8] = struct.pack(">H", 0x200 | units)
+    z = zlib.compress(bytes(u2[8:]), 9)
+    room = n * 512 - 8
+    if len(z) > room:
+        raise ValueError(f"{blk:#x}: zlib {len(z)} bytes past niet in {room}")
+    return bytes(u2[:8]) + z + b"\0" * (room - len(z)), 0x200 | units, len(z)
 
-    Pointer, type en lengte blijven gelijk; nn = aantal uitgepakte blokken. Stopt als de zlib-stroom
-    niet in de bestaande blokken past. Kopieert src naar out als out nog niet bestaat (anders wordt
-    out verder gepatcht) en schrijft een .cue. Leest daarna elke pagina via CPR terug ter controle."""
+
+def schrijf(src, out, nieuw, idx=None, rauw=None, quiet=False):
+    """Schrijf pagina's in een kopie van src.
+
+    nieuw: {blok: uitgepakte bytes} -> als zlib (0x02nn) terug in dezelfde blokken;
+    rauw:  {blok: paginabytes}      -> letterlijk (bijv. een in-place gepatchte 0x01-pagina);
+           de lengte moet gelijk zijn aan het aantal blokken x 512 en de eerste 4 bytes (pointer) gelijk.
+    Pointer, type en aantal blokken blijven gelijk, dus elke BLOCK_ID-verwijzing blijft geldig. Stopt
+    als iets niet past (vóór het kopiëren). Kopieert src naar out als out nog niet bestaat (anders
+    wordt out verder gepatcht) en schrijft een .cue. Leest daarna elke pagina via CPR terug."""
     if os.path.abspath(out) == os.path.abspath(src):
         sys.exit("--out mag niet het bronimage zijn")
     idx = idx or {r[0]: r for r in load_idx()}
     patches = []
     for blk, u in nieuw.items():
         _, ty, comp, n = idx[blk]
-        u2 = bytearray(u)
-        units = comp & 0xff
-        assert len(u2) == units * 512, (len(u2), units)
-        u2[6:8] = struct.pack(">H", 0x200 | units)
-        z = zlib.compress(bytes(u2[8:]), 9)
-        room = n * 512 - 8
-        if len(z) > room:
-            sys.exit(f"{blk:#x}: zlib {len(z)} bytes past niet in {room}")
-        page = bytes(u2[:8]) + z + b"\0" * (room - len(z))
-        patches.append((blk, n, comp, page, bytes(u2)))
-        print(f"{blk:#x}: compressie {comp:#06x} -> {0x200 | units:#06x}, zlib {len(z)}/{room} bytes")
+        try:
+            page, cf, zl = pack(blk, u, idx)
+        except ValueError as e:
+            sys.exit(str(e))
+        patches.append((blk, n, cf, page, bytes(u[:6]) + struct.pack(">H", cf) + bytes(u[8:])))
+        if not quiet:
+            print(f"{blk:#x} (type {ty:#x}): compressie {comp:#06x} -> {cf:#06x}, zlib {zl}/{n * 512 - 8} bytes")
+    for blk, page in (rauw or {}).items():
+        _, ty, comp, n = idx[blk]
+        if len(page) != n * 512 or int.from_bytes(page[:4], "big") >> 8 != blk:
+            sys.exit(f"{blk:#x}: rauwe pagina heeft de verkeerde lengte of pointer")
+        patches.append((blk, n, struct.unpack_from(">H", page, 6)[0], bytes(page), None))
+        if not quiet:
+            print(f"{blk:#x} (type {ty:#x}): rauw geschreven (compressie {comp:#06x} ongewijzigd)")
     if not os.path.exists(out):
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
         print(f"kopieer image naar {out} ...", flush=True)
@@ -125,7 +150,7 @@ def schrijf(src, out, nieuw, idx=None):
     elif os.path.getsize(out) != os.path.getsize(src):
         sys.exit("--out bestaat al maar heeft een andere grootte")
     with open(out, "r+b") as f:
-        for blk, n, comp, page, u2 in patches:
+        for blk, n, cf, page, u2 in patches:
             f.seek(img_offset(blk * 512))
             f.write(page)
     cue = os.path.splitext(out)[0] + ".cue"
@@ -133,10 +158,11 @@ def schrijf(src, out, nieuw, idx=None):
 
     # controle: teruglezen uit het nieuwe image
     c2 = CPR(out)
-    for blk, n, comp, page, u2 in patches:
-        ty, cf, raw = c2.page((blk << 8) | n)
-        assert raw == page and cf == 0x200 | (comp & 0xff)
-        assert raw[:8] + zlib.decompress(raw[8:]) == u2
+    for blk, n, cf, page, u2 in patches:
+        ty, cf2, raw = c2.page((blk << 8) | n)
+        assert raw == page and cf2 == cf
+        if u2 is not None:
+            assert raw[:8] + zlib.decompress(raw[8:]) == u2
         # de pagina na deze moet nog op zijn plek staan
         nxt = c2.read((blk + n) * 512, 4)
         assert int.from_bytes(nxt, "big") >> 8 == blk + n, "volgende pagina niet gevonden"

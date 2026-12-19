@@ -12,7 +12,7 @@ Regels: geen firmwarebytes in Git (ook geen nieuwe in commits), `3bc4553` ongemo
 | M4 | Compressie `0x01` (type `0x00`) | Klaar | 91.651/91.651 wegtegels uitgepakt (`16c3a24`), `0x74`/`0x75`, staarten verklaard als `1`-bit + nul-opvulling; snelle bitlezer (300/300 byte-identiek) en `check --sample/--limit/--types` (lokale P6-buurtest: 8.229/8.229 in steekproef 200) | — |
 | M5 | Repo-hygiëne & docs | Bijna klaar | Tekentabel uit code/docs (`36b8ef9`), leest lokaal uit `db_pub`, `README.md` aanwezig | Tabel zit nog in historie van `16c3a24` (nog niet pushen) |
 | M6 | Rest-types `0x0e` en `0x14–0x1e` | Klaar (hypothese open) | `decode0e` (0x3a3c + 0x32c0 uit asm) 642/642, `decode14` (0x4b88 + 0x4228, fase = 5e arg op 8(sp)) 14.225/14.225: geen fout, verwijzingsinvarianten goed (ook op alle 86.936 ruwe/zlib-pagina's) | Staart na V32-einde bij 0x14–0x1e: vermoedelijk T2+0x0e (nieuwere formaatversie), 7.634/7.634 consistent, niet bewezen |
-| M7 | Round-trip & OSM-export | Gestart (geometrietest klaar voor emulator) | `tools/osmcmp.py`: tegel ↔ OSM (Overpass), op 2 tegels data-bevestigd: P4 +0x0c lengte (m), +0x0e peiling, +0x0b rijrichting, +0x10 klasse (= P3-groep, 1.073/1.073), +0x0a snelheidscategorie; OpenCarin heeft schrijfregels/encoders, maar alleen op een CNI1 (cd 2952) getest, niet op een MK4-DVD | Verliesvrije heropbouw, in-place patchtest in NavX Tools, OSM-exporter |
+| M7 | Round-trip & OSM-export | Test C bewezen; Test D (toevoegen uit OSM) klaar voor emulator | `tools/osmcmp.py`: tegel ↔ OSM (Overpass), op 2 tegels data-bevestigd: P4 +0x0c lengte (m), +0x0e peiling, +0x0b rijrichting, +0x10 klasse (= P3-groep, 1.073/1.073), +0x0a snelheidscategorie; OpenCarin heeft schrijfregels/encoders, maar alleen op een CNI1 (cd 2952) getest, niet op een MK4-DVD | Verliesvrije heropbouw, in-place patchtest in NavX Tools, OSM-exporter |
 | M8 | Vergelijking OpenCarin | Klaar | `work/opencarin` (`5509b30`, buiten git); `tools/cmp_opencarin.py`: CF=1-uitvoer byte-identiek op deze schijf (0x0e en 0x14–0x1e 14.867/14.867, 0x00 steekproef 50/50); wij sluiten hun FW-0011 (descriptorketen) en de RR-0x0e-variant | Advies: referentie/orakel, eigen tools behouden, gerichte overnames (orakelchecks, pointercatalogus, schrijfregels) |
 
 ## Gedetailleerde checklist voor Claude
@@ -45,7 +45,13 @@ Regels: geen firmwarebytes in Git (ook geen nieuwe in commits), `3bc4553` ongemo
 - [x] Test C in de emulator: verschoven Hans-Sachs-Straße wordt op de nieuwe plek getekend, aansluitende straten mee uitgerekt, geen crash (pixelvergelijking met test A, 2026-12-19).
 - [x] Test C: route (0,5 km) en begeleiding naar Hans-Sachs-Straße lopen over de nieuwe geometrie en eindigen op de nieuwe ligging (2026-12-19).
 - [ ] Test C: label `verschoven noord` bij maximaal inzoomen.
-- [ ] Eén straat volledig uit OSM-coördinaten; daarna tegels laten groeien (0x0e S2, P6-twins, 0x09, 0x03 S8, kop +0x58).
+- [x] Ordeningsregels schijfbreed (46 mln segmenten): R1 46.090.612/46.090.619, R2 695.485/695.485; P6-ketens hebben geen klokregel (9.522/40.874).
+- [x] `tools/overpass.py`: Overpass met meerdere endpoints, lock, cache en luide fouten (ook HTML-fouten met HTTP 200).
+- [x] `tools/tile0lay.py`: pointercatalogus op onze schijf getoetst (1.672.567/1.672.569), herbouw round-trip 2.301/2.301 byte-identiek.
+- [x] `tools/xref0.py`: alle externe verwijzingen naar een wegtegel (0x04, 0x0e, 0x10, 0x17, buren).
+- [x] Test D gebouwd (`tools/osminject.py`): Am Kellerkopf (0x599d56) met 258 m uit OSM verlengd als nieuw segment + knoop; 31 pagina's (incl. in-place 16-bit-patch in een CF=1-buur), validatie voor/na schrijven geslaagd; `work/img/test_d_kellerkopf.iso`.
+- [ ] Test D in de emulator: nieuw stuk getekend? Route naar het nieuwe doodlopende eind?
+- [ ] 7 R1-uitzonderingen en 2 P5-klokuitzonderingen bekijken.
 - [ ] `0x02` (zlib)-pad voor kaartpagina's lokaliseren.
 - [ ] Round-trip-test bouwen en eerste kleine patch in NavX Tools verifiëren.
 

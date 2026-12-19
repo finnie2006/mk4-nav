@@ -390,6 +390,99 @@ Beperkingen:
 - **Nog te testen in de emulator:**
   - het label `verschoven noord` bij inzoomen;
 
+## Test D: segment + knoop toevoegen uit OSM (`tools/osminject.py`, 2026-12-19)
+
+Am Kellerkopf (Wetzlar-west, tegel `0x599d56`) eindigt bij HERE (Q4 2017) doodlopend in knoop `0x5ab4`. In OSM loopt de straat nog 276 m door (way 692948577, nieuwbouw). Die verlenging is uit de OSM-coördinaten als **één nieuw segment met een nieuwe eindknoop** toegevoegd. Het image is `work/img/test_d_kellerkopf.iso` en is nog niet in de emulator getest.
+
+### 1. Inventaris: wat verandert er bij één extra segment + knoop (bewezen tenzij anders vermeld)
+**Binnen de tegel** (`tools/tile0lay.py`; catalogus getoetst op 300 tegels: 1.672.567 van 1.672.569 pointers geldig):
+
+| Wat | Velden |
+|---|---|
+| Nieuw S4-record (32 bytes) | +0/+2 knopen, +4 eerste vertex, +6/+8 cyclus, +0x0c lengte, +0x0e/+0x0f peilingen, +0x12/+0x14/+0x16/+0x1e lege bereiken (= waarde van het volgende record), +0x1a straatrecord (S2); overige velden van een voorbeeldsegment, +0x1d bit 0 (huisnummers) = 0 |
+| Nieuwe P5-knoop (8 bytes) | x, y, +4 eerste segment, +6 vlaggen `0xd100` (niveau 3, bit 12, N = 1 = doodlopend) |
+| Bestaande knoop | N (bits 8–11) 1 → 5 bij graad 2; cyclus opnieuw met de klok mee |
+| P7 | vertices aan het eind van het vertexbereik van de klassegroep |
+| Plaats in S4 | eind van de eigen klassegroep. S4 heeft binnen een groep **geen** andere ordening: S2, beginknoop en (x, y) zijn niet gesorteerd, alleen +4 loopt mee (755 groepen) |
+| Plaats in P5 | op (x, y) binnen de groep (R2) |
+| Daarna schuiven op | S3, de S4-records erachter, S5, S6, S7, S9, S8, S10–S14 en de tekstblob. Elke pointer wordt per doelsectie omgerekend |
+| Opvulling | na elke sectie nullen tot een veelvoud van 4 (300 van 300 tegels). De tegel blijft minstens zo lang als het origineel (kop +7 = aantal sectoren) |
+| Niet aangeraakt | kopwoorden 0x54–0x73 (+0x58 = oudertegel; 0x60–0x6a onbekend, geen pointers volgens de steekproef). S2 +8 is **geen** pointer (26 % buiten elke sectie). In 1 van de 300 tegels zijn S2 +6 en +8 = 4 (geen geldige S14-offset); die blijven ongemoeid |
+
+**Round-trip:** parse en herbouw zonder wijziging geven 2.301 van 2.301 tegels byte-identiek.
+
+**Buiten de tegel** (`tools/xref0.py`, volledige scan van 0x04, 0x0e, 0x10 en 0x17 plus de buren uit S9/S6). Bij `0x599d56`:
+
+| Verwijzing | Aantal | Effect van invoegen aan het eind van klasse 5 (S4 `0x49a4`) |
+|---|---|---|
+| 0x04 huisnummers (kop +0x0c, record i = S4-record i, aantal op +0x0a) | 1 blok | record `7fff×4, 0` invoegen op index 603, aantal +1 |
+| 0x0e straatnamenindex (BLOCK_ID, u16 S4-offset, u16 aantal) | 540 runs in ~200 pagina's | 60 runs (klasse 6) +32, in 25 zlib-pagina's; geen run over de grens |
+| 0x10 (BLOCK_ID, u16 S4-offset, u16 vlag) | 66 | geen (alle vóór het invoegpunt) |
+| 0x17 TMC | 11 | geen (hoofdwegen, offsets vóór het invoegpunt) |
+| P6-twins in de buren (+8 BLOCK_ID, +12 S6-offset) | 52 in 4 tegels | alle 52 verschuiven (S6 schuift op) |
+| S10/S13 van de buren (+4 S4-offset) | 0 | — |
+| Alleen BLOCK_ID (0x03 S8, 0x09, kop +0x58, S9) | — | geen: de tegel houdt zijn blokken |
+
+**Herpakken:**
+- Gewijzigde zlib-pagina's worden opnieuw met zlib (niveau 9) ingepakt, in hun eigen blokken (`patchimg.pack`).
+- Buurtegel `0x59a41f` is **CF=1** en past niet als zlib (17.379 > 15.864). De P6-twin-offset staat in de 0x01-stroom als vaste `read(16)` (d16 ≥ 9; `dec01` geeft nu de bitpositie terug in `info["p6twin"]`). Die 16 bits zijn op hun plek overschreven: geen encoder nodig, de stroom wordt niet langer.
+- Controle: opnieuw uitpakken geeft precies de verwachte pagina. Het einde van de bitstroom (bit 123.819) en de staart (stopbit + nullen) zijn gelijk gebleven.
+- Een CF=1-pagina waarin iets anders dan zo'n vast veld verandert, kan nog niet (dan is een encoder nodig).
+
+### 2. Tegenover OpenCarin (`carin/parser/cf1/tile00.py`, `03-road-network.md` §6.7; alleen gelezen)
+- **Komt overeen:**
+  - de pointercatalogus;
+  - de fysieke volgorde 0 1 2 3 4 5 6 7 9 8 10 11 12 13 14;
+  - S2 +8 is geen pointer;
+  - de lijst van externe verwijzers (0x0e, 0x10, 0x17, 0x04, P6-twins, S10/S13; alleen BLOCK_ID: 0x03 S8, 0x09, +0x58, S9).
+- **Preciezer bij ons:**
+  - "na S11 en S12 twee nulbytes" is in feite opvulling tot 4 na élke sectie;
+  - P6-ketens zijn lijsten die op 0 eindigen, ook met meerdere leden, en 9.522 van 40.874 lopen niet met de klok mee;
+  - S4 heeft binnen een groep geen ordening.
+- **Wat OpenCarin niet heeft:** in-place patchen van een CF=1-buur. Hun `encode_type00` geeft nooit dezelfde bytes (CODEC-0027) en op de DVD schreven ze alleen zlib-tegels met ≥ 142 bytes vrij.
+- `carin/serializer/` is leeg en hun DVD-writer is "design only". Niets daarvan is op een MK4 getest; dat geldt (nog) ook voor Test D.
+
+### 3. Het script en zijn validatie
+- **Commando:** `python3 tools/osminject.py --blk 599d56 --way 692948577 --knoop 5ab4 --out work/img/test_d_kellerkopf.bin`.
+- **Koppeling aan de bestaande straat:** het OSM-punt dat het dichtst bij de knoop ligt wordt het aansluitpunt; de punten ervoor overlappen het HERE-stuk en vallen weg. Ligt dat punt binnen 5 m van de knoop, dan vervangt de knoop het.
+- **Afgeleide velden:** snelheid uit `maxspeed`, rijrichting uit `oneway`, lengte en peilingen uit de geometrie.
+- **Resultaat:**
+  - 12 vertices; nieuwe knoop op lokaal (1012, 628);
+  - lengte 258 m (OSM 276 m minus het overlappende stuk); peilingen 66/165;
+  - snelheidscategorie 5 (zone 30), klasse 5 en het straatrecord van `am kellerkopf`.
+- **Validatie vóór het schrijven:** secties en opvulling, alle 7.318 pointers, de monotone dekkingen en S3, R1/R2/R4 en de cycli (geen nieuwe fouten), en de 603 oude segmenten (vorm, naam en velden gelijk).
+- **Validatie na het schrijven** (uit het image):
+  - 30 zlib-stromen zijn afgesloten en de opvulling is nul; kop +7 klopt;
+  - de 0x01-staart is `stop1`, net als vóór de patch;
+  - 52 van 52 twins kloppen heen en terug (zelfde absolute coördinaat, wijzen terug);
+  - het 0x04-aantal is gelijk aan S4;
+  - 540 van 540 0x0e-runs en 66 van 66 0x10-verwijzingen wijzen nog naar hetzelfde segment (naam en vorm);
+  - met `cmp`: alle 332.410 verschillende bytes liggen in de 31 geschreven pagina's.
+
+**Hypothesen en risico's (nog niet in de emulator getoetst):**
+- dat de firmware de kopwoorden 0x60–0x6a niet als tellers gebruikt;
+- dat een groter aantal records in 0x04 geaccepteerd wordt;
+- dat de nieuwe straat zonder 0x0e-run (dus niet vindbaar als adres) gewoon getekend en gerouteerd wordt.
+
+### 4. Wat er nog ontbreekt voor een hele regio
+- **Grove niveaus 0x01–0x03:**
+  - samengevoegde klasse 0–2-segmenten (kortste pad van dezelfde klasse), knoopvlaggen bits 15–14, het S8-rooster en de kop +0x58;
+  - nodig voor uitgezoomde kaarten en voor routes over lange afstand (NavX #52).
+- **Ruimtelijke index:** 0x07 (laagdescriptoren), 0x08 en 0x09 (raster → BLOCK_ID's) en de quadtree-wortel. Nodig zodra er tegels bijkomen, verdwijnen of opsplitsen (dichte gebieden: NavX #29).
+- **Tegels die niet meer passen:**
+  - verplaatsen naar nieuwe blokken betekent alle BLOCK_ID-verwijzingen herschrijven (0x03 S8, 0x09, +0x58, S9, S6 +8, S10/S13 +0, 0x0e, 0x10, 0x04 +0x0c, 0x17);
+  - of de hele database opnieuw indelen;
+  - of een CF=1-encoder voor betere compressie.
+- **Zoeken op naam en adres:** 0x0e (gesorteerde runs met huisnummerbereiken), de tries 0x0d/0x0f/0x11 en de 0x04-huisnummers voor nieuwe straten.
+- **Overige lagen:**
+  - POI's (0x06, NavX #72) en TMC (0x17/0x19);
+  - de achtergrond- en labellagen 0x14–0x16 en 0x1c–0x1e: water, bebouwing, plaatsnamen.
+- **ISO-mastering:**
+  - de database staat als één ISO 9660-bestand met DB_1 op 2³¹ (gat tussen DB_0 en DB_1);
+  - een dual-layer DVD-9 met laagovergang, volumelabel `NAV_DB_21734`, blok 0-kop (versie, descriptors);
+  - eventuele controles van de unit op schijf-ID of versie zijn niet uitgezocht;
+  - branden en testen op echte hardware (de emulator is geen unit).
+
 ## Vergelijking met OpenCarin (2026-12-19)
 
 [fdemusso/OpenCarin](https://github.com/fdemusso/OpenCarin) (MIT) is een groot Engelstalig/Italiaans project voor hetzelfde CARiN-formaat (MK3/MK4, Renault CNI1, VDO). Het is gekloond in `work/opencarin` (commit `5509b30`, buiten git). Let op: die repo bevat zelf firmwarebinaries (`firmware_extracted/`, `*.asm`) en een hardcoded tekentabel (`CHARMAP` in `carin/parser/cf1/constants.py`). Daarom nemen we er **geen bestanden of blobs** uit over. Hun "DVD 21734" is onze schijf (`11-writer-design.md` noemt `High_2019_WE_SC_SL.bin`; de aantallen per type zijn gelijk).
