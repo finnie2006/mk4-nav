@@ -499,7 +499,7 @@ Am Kellerkopf (Wetzlar-west, tegel `0x599d56`) eindigt bij HERE (Q4 2017) doodlo
 
 | Type | Identiek |
 |---|---|
-| 0x00 | 50 van 50 (steekproef; volledige run loopt nog) |
+| 0x00 | 91.651 van 91.651 (volledige run, 52 min, `work/ref/cmp_oc_type0.txt`) |
 | 0x0e | 642 van 642 |
 | 0x14 | 250 van 250 |
 | 0x15 | 2.265 van 2.265 |
