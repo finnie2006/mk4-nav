@@ -587,6 +587,31 @@ Am Kellerkopf (Wetzlar-west, tegel `0x599d56`) eindigt bij HERE (Q4 2017) doodlo
 
 - **Conclusie:** buiten de zlib-gebieden (zoals Wetzlar) is aanvullen pas mogelijk met een **0x01-encoder voor type 0x00**, of door een tegel naar grotere blokken te verplaatsen. Dat laatste betekent alle BLOCK_ID-verwijzingen herschrijven.
 
+### 0x01-encoder voor wegtegels (`tools/enc01.py`, 2026-12-19)
+- **Werking:** het spiegelbeeld van `dec01.decode0`. Voor elk veld dat de decoder leest, kiest de encoder de bits zo dat decode0 exact de gegeven uitgepakte pagina teruggeeft:
+  - "kopieer van vorige" waar dat kan, anders het veld zelf;
+  - verwijzingen worden terug omgerekend naar een index (bijv. P4 +0x12 → index in P10). Een verwijzing die geen recordgrens is, of een P4-verwijzing naar de sentinel (die decodeert als 0), geeft een fout;
+  - de bits die de decoder weggooit (P0 modus 0x14) worden 0.
+- **Vrije keuzes:** `b74` (breedte van P4 +0x0c) en `b75` (breedte van de xy-delta's) staan alleen in de stroom, direct na de 0x74-byte kop. De encoder kiest ze los van elkaar op minimale bitkosten. Tekst: één blok van het eind van de laatste tabel tot en met de nul na de laatste niet-nulbyte. Daarbij tot 6 woordenboekwoorden, gretig gekozen op bitwinst, plus een kortste ontleding (DP) over de directe codes. Tekens zonder code moeten via een woord (alleen < 0x80).
+- **Stopbit (bewezen, 400 van 400 originele tegels):** type-0-stromen eindigen met een 1-bit en daarna nullen. De encoder doet hetzelfde en controleert het.
+- **Tekstbereiken:** bij ~5 % van de tegels gebruikt het origineel het tweede extra tekstblok (versie > 0x16) voor de laatste paar namen. Eén samengevoegd blok decodeert identiek.
+- **Round-trip (bewezen):**
+  - 1.000 van 1.000 willekeurige 0x01-wegtegels plus de 6 Groesbeek-tegels zijn byte-identiek na `decode0(encode0(u))`, zowel met de bronbereiken als met het automatische bereik;
+  - de nieuwe stroom is steeds iets **kleiner** dan het origineel, met gemiddeld 359 B restruimte in de bestaande blokken. Voor `0x582fe9`: 15.778 B tegen 15.813 B in het origineel, dus 94 B over.
+- **Inpakken:** `patchimg.pack` pakt een wegtegel die al 0x01 was weer als 0x01 in, met zlib als terugval. Een zlib-tegel gaat eerst als zlib, met 0x01 als terugval. `schrijf` leest elke pagina met de juiste decoder terug.
+
+### Test H (`work/img/test_h_groesbeek.bin`): #42 Rentmeester in een 0x01-tegel
+- **Bouw:** `osmaanvul.py --naam groesbeek --comp 42`, vanaf het origineel. 1 segment (73 m) en 1 nieuwe knoop, aangesloten op `0x68d4`. De tegel is herbouwd (731 oude segmenten gelijk, R-regels in orde) en als **0x01** ingepakt: 15.790 van 15.864 B, dus **74 B rest**.
+- **Buiten de tegel:** 69 runs in 0x0e en 4 verwijzingen in 0x10 verschoven, plus 58 S6-twins. 27 zlib-pagina's en 4 in-place 0x01-pagina's.
+- **Nacontrole:** 27 keer zlib_ok, 5 keer 0x01 met stopbit, twins heen en terug, 383 runs in 0x0e en 51 verwijzingen in 0x10 naar dezelfde straat, 0x04 in orde.
+- **Emulator (bewezen, 2026-12-19, `work/emu/vgl_h_x3.png`):** in het origineel eindigt de routelijn op het oude doodlopende eind en staat de auto naast de weg. In Test H buigt de routelijn bij `0x68d4` af naar het oosten en loopt door de auto: de nav map-matcht op het nieuwe stuk en routeert vanaf daar. Het oude zuidelijke stompje is als gewone straat getekend.
+
+### Verplaatsen naar meer blokken: inventaris (2026-12-19, deels bewezen)
+- **Geen vrije ruimte:** pagina's liggen aaneengesloten en elke sectie `[B, C]` heeft één type. Groeien kan dus alleen door de tegel elders neer te zetten en alle `(blok<<8)|n`-verwijzingen om te zetten.
+- **Schijf:** DB_1 is het laatste bestand; het image eindigt precies op de laatste pagina (`0x6e2916`, type 6). Een DVD5 (2.298.496 sectoren) heeft nog ~32 MB over. Blok 0 bevat **geen** veld met de databasegrootte of het laatste blok (gezocht op eindblok, groottes en aantal pagina's).
+- **Ruimtelijke index (bewezen voor `0x582fe9`):** index-knoop `0x3415c1` (type 0x09, sectie 1) bevat de tegelpointer `582fe91f` in een **oplopend gesorteerde** lijst (`582f9e0e 582fac21 582fe91f 5830080d …`). Of de firmware op die volgorde rekent, is open.
+- **Groottegrens (vermoed):** de grootste uitgepakte pagina is bij bijna elk type exact 96 blokken; `0x60` staat in blok 0 op +0x08 en +0x22 (`d16`). Vermoedelijk de maximale paginagrootte (buffer).
+
 ## Vergelijking met OpenCarin (2026-12-19)
 
 [fdemusso/OpenCarin](https://github.com/fdemusso/OpenCarin) (MIT) is een groot Engelstalig/Italiaans project voor hetzelfde CARiN-formaat (MK3/MK4, Renault CNI1, VDO). Het is gekloond in `work/opencarin` (commit `5509b30`, buiten git). Let op: die repo bevat zelf firmwarebinaries (`firmware_extracted/`, `*.asm`) en een hardcoded tekentabel (`CHARMAP` in `carin/parser/cf1/constants.py`). Daarom nemen we er **geen bestanden of blobs** uit over. Hun "DVD 21734" is onze schijf (`11-writer-design.md` noemt `High_2019_WE_SC_SL.bin`; de aantallen per type zijn gelijk).

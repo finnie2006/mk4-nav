@@ -294,9 +294,12 @@ def main():
         if err:
             print(f"{blk:#x}: VALIDATIE MISLUKT: {err[:6]}"); continue
         try:
-            patchimg.pack(blk, u2, idx)
+            _, cf, ln = patchimg.pack(blk, u2, idx)
         except ValueError as ex:
             print(f"{blk:#x}: past niet: {ex}"); continue
+        ruimte = idx[blk][3] * 512 - 8
+        print(f"{blk:#x}: ingepakt als {'zlib' if cf >> 8 == 2 else '0x01'} ({cf:#06x}): "
+              f"{ln}/{ruimte} bytes, rest {ruimte - ln}")
         staat.herbouwd(blk, t, u2, m)
         klaar.append((blk, t, m, info, hits))
     if not klaar:
@@ -313,7 +316,7 @@ def main():
         nieuw, rauw, verslag = TI.afronden(staat)
     except TI.Fout as ex:
         sys.exit(f"inpakken: {ex} (niets geschreven)")
-    print(f"te schrijven: {len(nieuw)} zlib-pagina's, {len(rauw)} in-place 0x01-pagina's")
+    print(f"te schrijven: {len(nieuw)} heringepakte pagina's (zlib of 0x01), {len(rauw)} in-place 0x01-pagina's")
     if a.dry:
         print("--dry: niets geschreven"); return
     if not a.out:

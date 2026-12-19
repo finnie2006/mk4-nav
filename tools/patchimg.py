@@ -110,9 +110,39 @@ def kleinste_zlib(data):
 
 
 def pack(blk, u, idx):
+    """Pak een uitgepakte pagina in voor de bestaande blokken van blk. Geeft (pagina, compveld,
+    lengte) of gooit ValueError als het niet past.
+    Wegtegels (type 0x00) die al 0x01 waren gaan eerst als 0x01 (tools/enc01.py), daarna als zlib;
+    al het andere eerst als zlib en (alleen type 0x00) daarna als 0x01."""
+    _, ty, comp, n = idx[blk]
+    if ty != 0:
+        return pack_zlib(blk, u, idx)
+    volgorde = (pack_01, pack_zlib) if comp >> 8 == 1 else (pack_zlib, pack_01)
+    fouten = []
+    for f in volgorde:
+        try:
+            return f(blk, u, idx)
+        except ValueError as e:
+            fouten.append(str(e))
+    raise ValueError("; ".join(fouten))
+
+
+def pack_01(blk, u, idx):
+    """Pak een wegtegel in als 0x01 (0x01nn) in de bestaande blokken. Zie tools/enc01.py."""
+    import enc01
+    _, ty, comp, n = idx[blk]
+    if len(u) % 512:
+        raise ValueError(f"{blk:#x}: uitgepakte lengte {len(u)} is geen veelvoud van 512")
+    try:
+        raw, m = enc01.encode0(u, blokken=n)
+    except enc01.EncodeError as e:
+        raise ValueError(f"{blk:#x}: 0x01 {e}")
+    return raw, struct.unpack_from(">H", raw, 6)[0], m["bytes"] - 8
+
+
+def pack_zlib(blk, u, idx):
     """Pak een uitgepakte pagina als zlib (0x02nn) in voor de bestaande blokken van blk.
-    nn = aantal uitgepakte blokken (len(u) / 512; mag groeien). Geeft (pagina, compveld, zlib-lengte)
-    of gooit ValueError als het niet past."""
+    nn = aantal uitgepakte blokken (len(u) / 512; mag groeien)."""
     _, ty, comp, n = idx[blk]
     u2 = bytearray(u)
     if len(u2) % 512:
@@ -131,7 +161,7 @@ def pack(blk, u, idx):
 def schrijf(src, out, nieuw, idx=None, rauw=None, quiet=False):
     """Schrijf pagina's in een kopie van src.
 
-    nieuw: {blok: uitgepakte bytes} -> als zlib (0x02nn) terug in dezelfde blokken;
+    nieuw: {blok: uitgepakte bytes} -> via pack() (zlib 0x02nn of, bij wegtegels, 0x01) terug in dezelfde blokken;
     rauw:  {blok: paginabytes}      -> letterlijk (bijv. een in-place gepatchte 0x01-pagina);
            de lengte moet gelijk zijn aan het aantal blokken x 512 en de eerste 4 bytes (pointer) gelijk.
     Pointer, type en aantal blokken blijven gelijk, dus elke BLOCK_ID-verwijzing blijft geldig. Stopt
@@ -149,7 +179,8 @@ def schrijf(src, out, nieuw, idx=None, rauw=None, quiet=False):
             sys.exit(str(e))
         patches.append((blk, n, cf, page, bytes(u[:6]) + struct.pack(">H", cf) + bytes(u[8:])))
         if not quiet:
-            print(f"{blk:#x} (type {ty:#x}): compressie {comp:#06x} -> {cf:#06x}, zlib {zl}/{n * 512 - 8} bytes")
+            soort = "zlib" if cf >> 8 == 2 else "0x01"
+            print(f"{blk:#x} (type {ty:#x}): compressie {comp:#06x} -> {cf:#06x}, {soort} {zl}/{n * 512 - 8} bytes")
     for blk, page in (rauw or {}).items():
         _, ty, comp, n = idx[blk]
         if len(page) != n * 512 or int.from_bytes(page[:4], "big") >> 8 != blk:
@@ -176,7 +207,11 @@ def schrijf(src, out, nieuw, idx=None, rauw=None, quiet=False):
         ty, cf2, raw = c2.page((blk << 8) | n)
         assert raw == page and cf2 == cf
         if u2 is not None:
-            assert raw[:8] + zlib.decompress(raw[8:]) == u2
+            if cf >> 8 == 2:
+                assert raw[:8] + zlib.decompress(raw[8:]) == u2
+            else:
+                import dec01
+                assert bytes(dec01.decode(raw)[0]) == u2
         # de pagina na deze moet nog op zijn plek staan
         nxt = c2.read((blk + n) * 512, 4)
         assert int.from_bytes(nxt, "big") >> 8 == blk + n, "volgende pagina niet gevonden"

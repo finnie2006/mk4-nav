@@ -229,7 +229,7 @@ def decode0(src, version=0x1b, d16=9):
     # P11
     for o in recs(11, SZ["p11"]):
         put16(o, r(W)); put16(o + 2, r(W)); put16(o + 4, r(1))
-    strings(out, r, W)
+    info["str"] = [strings(out, r, W)]
     p4 = recs(4, SZ["p4"])
     if version > 0x14:
         wP13 = bits(P[13][1] + 1)
@@ -274,10 +274,8 @@ def decode0(src, version=0x1b, d16=9):
             put16(o + 6, r(W - 1) << 1); put16(o + 8, r(W - 1) << 1)
         for o in recs(0, SZ["p012"]):
             put16(o + 4, r(W - 1) << 1)
-        if r(1):
-            strings(out, r, W)
-        if r(1):
-            strings(out, r, W)
+        for _ in range(2):
+            info["str"].append(strings(out, r, W) if r(1) else False)
     if version > 0x1a:
         prev = None
         for o in p4:
@@ -294,7 +292,7 @@ def strings(out, r, W):
     """Tekstblok (0x2ec8): [start, eind] in de uitgepakte pagina, 6 woordenboeken."""
     s, e = r(W), r(W)
     if not s and not e:
-        return
+        return None
     T1, T2, T3, T7 = tables()
     dic = []
     for _ in range(6):
@@ -320,6 +318,7 @@ def strings(out, r, W):
                 out[p:p + len(w)] = w
                 p += len(w) - 1
         p += 1
+    return s, e
 
 
 _DESC = None
