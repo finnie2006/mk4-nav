@@ -117,6 +117,20 @@ Dat lon = −30° op x = 0 ligt, zorgt ervoor dat heel West-Europa plus Rusland 
 - Type-0x09-pagina's (indexknopen): tabel van u16-offsets gevolgd door paginapointers naar type 0x00. Vermoeden: rasterindex per laag.
 - Type-0x08-pagina's: op `00 10 2f fc 00 18` na leeg (96 blokken). Vermoeden: een tabel die bij het laden gevuld wordt.
 
+## Compressie 0x01 (wegtegels type 0x00) — in onderzoek, `tools/an01.py`
+**Bewezen:**
+- 91.651 type-0x00-pagina's. `nn` (lage byte) = uitgepakte grootte in blokken (de tabeloffsets in de kop verwijzen naar die uitgepakte indeling). `nn/n` ≈ 2,0 (1,5–2,4).
+- Entropie van het gecodeerde deel ≈ 7,56 bit/byte (steekproef van 40): bitgepakt of entropiegecodeerd, niet byte-uitgelijnd. Er staan geen leesbare strings in, dus ook de stringtabel (P14) is gecodeerd.
+- Indeling vanaf het begin (300 van 300 pagina's in de steekproef):
+  - 0x00..0x73: kop letterlijk (zelfde als ruw: tabelparen, box, 0x54..0x73).
+  - 0x74: 2 bytes, kleine waarden (7..11, 6..8), bijv. `09 07`. Betekenis onbekend (bitbreedtes?).
+  - 0x76: **P3 letterlijk** (`aantal+1` × 4 bytes; offsets komen overeen met P4/P5 in de kop).
+  - daarna: **P9 en P10 letterlijk** (8-byte-records `u32 paginapointer, u16, u16`; alle pointers geldig).
+  - daarna: de gecodeerde rest. Vaak begint die met 6-byte-groepen (`0006 xxxx yy1d`, `0007 …`, `0008 …`), anders met `8000 0000 …`.
+- P0..P2 (ruw) is een boom van 10-byte-records; elk record verwijst naar een ouderrecord in de vorige tabel (P2→P1→P0, offsets zoals 0x74/0x7e/0x88 en 0x94/0x9e/…). Vermoedelijk de gebieds-/naamhiërarchie.
+
+**Firmware:** `NAV_SW(v32).iso` → `/V_2/RR/0103/BMWOCN/app_sw/bsw2` (en `/Mk3/0127/BMWC01S/app_sw/bsw_load`) bestaat uit aaneengeschakelde OS-9000-modules (sync `4dad`, MIPS big-endian; `tools/os9mod.py` splitst ze). DB-modules: `dbpa`, `dbc`, `db_con`, `db_pub`, `db_bh_read`, `dbd`, `dbq`; zlib 1.1.3 zit in `db_pub`, `db_bh_read` en `dbq`. Let op: `isoinfo -x` gaf voor deze bestanden verkeerde bytes; pak uit met `7z`.
+
 ## Volgende stappen
 1. **Compressie 0x01** kraken: 92 % van de wegtegels (en de meeste tegels in Scandinavië) gebruikt die. Waargenomen (type 0x00): de kop 0x00..0x73 is gewoon leesbaar en de tabeloffsets P0..P14 verwijzen naar de *uitgepakte* indeling (grootte `nn*512`). Op 0x74 staat `nn nn` (bijv. `07 07`), direct gevolgd door de klassentabel P3 in letterlijke vorm (bijv. `067c 555c` ×3 …). Daarna komen records met paginapointers + lokale coördinaten (lijkt op P6, compacter). Vermoeden: een veldsgewijze compacte codering van dezelfde tabellen (geen generieke compressor). Aanpak: per tabel de verwachte aantallen uit de kop gebruiken en met ruw/zlib-pagina's van naburige tegels vergelijken.
 2. Overige velden van lijnen/knopen (wegklasse, richting, snelheid, naam-index) via OSM-vergelijking.
