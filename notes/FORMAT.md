@@ -353,6 +353,11 @@ Beperkingen:
 - **Afgeleide velden tegenover onze geometrie** (sferisch, R = 6.371.008,8 m, lokale meter-schaal in het midden van de tegel):
   - +0x0c / lengte heeft mediaan 1,001–1,002 (p10–p90 0,97–1,03);
   - +0x0e is de peiling van de beginknoop naar het **eerste** volgende punt, en +0x0f die van de eindknoop naar het voorlaatste punt. Mediaanfout 0,8–1,0°, en 98–99,6 % ligt binnen 10°.
+- **Schijfbreed (alle 99.355 wegtegels, `work/ref/tile0_regels_alle.txt`):**
+  - R1 klopt bij 46.090.612 van 46.090.619 segmenten. Er zijn 7 uitzonderingen in 7 tegels, nog niet bekeken.
+  - R2 klopt bij 695.485 van 695.485 groepen en R4 bij 35.917.221 van 35.917.221 knopen.
+  - De P5-cycli kloppen qua leden bij 35.917.221 van 35.917.221, en 28.523.359 van 28.523.361 lopen met de klok mee (2 uitzonderingen).
+  - De meerledige P6-lijsten lopen bij 31.352 met de klok mee en bij 9.522 niet. Daarvoor geldt dus geen ordeningsregel.
 - Een knoopvlag (P5 +6) met bits 15–14 < 3 heeft ook een grof niveau (twin in 0x01–0x03, zie OpenCarin §6.7). De lage byte 1/2 markeert de twee knopen van een kruising zonder verbinding (zelfde x,y).
 - Het P2-record (10 bytes: naamoffset, 0, verwijzing naar een P1-record, twee plaatsnaamoffsets) bevat geen coördinaten.
 - **Idempotentie:** P5 sorteren en alle cycli opnieuw leggen volgens de regels hierboven laat 274 van 274 tegels zonder P6-uitzondering byte-identiek. Alleen de 28 tegels met niet-kloksgewijze P6-lijsten veranderen. `move` legt daarom alleen knopen opnieuw waarvan een vertrekpeiling echt verandert.
