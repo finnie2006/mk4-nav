@@ -118,7 +118,7 @@ Dat lon = −30° op x = 0 ligt, zorgt ervoor dat heel West-Europa plus Rusland 
 - Type-0x08-pagina's: op `00 10 2f fc 00 18` na leeg (96 blokken). Vermoeden: een tabel die bij het laden gevuld wordt.
 
 ## Volgende stappen
-1. **Compressie 0x01** kraken: 92 % van de wegtegels (en de meeste tegels in Scandinavië) gebruikt die. Kop leesbaar, daarna records + iets bitgepakts.
+1. **Compressie 0x01** kraken: 92 % van de wegtegels (en de meeste tegels in Scandinavië) gebruikt die. Waargenomen (type 0x00): de kop 0x00..0x73 is gewoon leesbaar en de tabeloffsets P0..P14 verwijzen naar de *uitgepakte* indeling (grootte `nn*512`). Op 0x74 staat `nn nn` (bijv. `07 07`), direct gevolgd door de klassentabel P3 in letterlijke vorm (bijv. `067c 555c` ×3 …). Daarna komen records met paginapointers + lokale coördinaten (lijkt op P6, compacter). Vermoeden: een veldsgewijze compacte codering van dezelfde tabellen (geen generieke compressor). Aanpak: per tabel de verwachte aantallen uit de kop gebruiken en met ruw/zlib-pagina's van naburige tegels vergelijken.
 2. Overige velden van lijnen/knopen (wegklasse, richting, snelheid, naam-index) via OSM-vergelijking.
 3. Andere lagen (types 0x04, 0x03, 0x02, 0x01, 0x06, 0x16, ...) bekijken: vermoedelijk dezelfde tegelstructuur op grotere schaal (zoomniveaus).
 4. Naamtabellen (straten/plaatsen) en tekencodering.
