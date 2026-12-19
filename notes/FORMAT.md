@@ -471,12 +471,12 @@ Am Kellerkopf (Wetzlar-west, tegel `0x599d56`) eindigt bij HERE (Q4 2017) doodlo
 - **Bewezen:** het image start, de kaart opent zonder fout, en op schaal 100 m bij GPS 50,5826 / 8,4611 wordt Am Kellerkopf ten oosten van het oude doodlopende eind doorgetrokken tot de nieuwe eindknoop. De vorm volgt OSM. Het origineel toont op dezelfde plek niets, en de omliggende straten zijn gelijk (schermafdrukken in `work/emu/`, `vgl_d.png`). De adreszoeker vond "AM KELLERKOPF" al eerder (handmatige test).
 - Daarmee is ook aangetoond dat de grotere 0x04-telling en de in-place gepatchte CF=1-buur geen leesfout geven bij het tekenen.
 - **Valkuil:** na het wisselen van schijf (Eject + nieuw image) toont de nav nog de oude kaartdata: het eerste "origineel" was pixel-identiek aan test D. Vergelijk dus altijd vanuit een verse emulatorsessie per image.
-- **Nog open:** routeren over het nieuwe segment naar de nieuwe eindknoop, en D2 (tekenen van de serviceweg).
+- **Routeren bewezen:** auto (vaste GPS) op de nieuwe eindknoop (50,58243 / 8,46222), bestemming Deutschland → Aßlar (centrum). De nav berekent een route van 2,5 km met als eerste instructie "0 m links". Op 100 m loopt de witte routelijn vanaf de auto over het nieuwe segment naar het westen en dan via het oude Am Kellerkopf verder; niet-gebruikte straten (Wilhelmstraße) blijven bruin (`work/emu/d_route_*.png`). Het ingevoegde segment, de nieuwe knoop en de herschreven P5-cyclus worden dus door de routeplanner gebruikt, zonder eigen 0x0e-run.
+- **Nog open:** D2 (tekenen van de serviceweg).
 
 **Hypothesen en risico's (nog niet getoetst):**
 - dat de firmware de kopwoorden 0x60–0x6a niet als tellers gebruikt;
 - dat een groter aantal records in 0x04 ook bij huisnummerzoeken geaccepteerd wordt (bij tekenen wel);
-- dat de nieuwe straat zonder eigen 0x0e-run gerouteerd wordt (tekenen: bewezen).
 
 ### 4. Wat er nog ontbreekt voor een hele regio
 - **Grove niveaus 0x01–0x03:**

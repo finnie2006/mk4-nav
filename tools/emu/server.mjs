@@ -23,6 +23,9 @@ for (const t of ['Emulated OS (quick)', 'MK4 (DVD)', '16:9', 'English (UK)'])
 const d = await cdp.send('DOM.getDocument', { depth: -1, pierce: true });
 const q = await cdp.send('DOM.querySelectorAll', { nodeId: d.root.nodeId, selector: 'input[type=file][accept=".iso,.img,.bin"]' });
 await cdp.send('DOM.setFileInputFiles', { nodeId: q.nodeIds[0], files: [sw] });
+// Zoals in de werkende opzet: kaart ook vóór het aanzetten in het tweede iso-veld (wordt genegeerd,
+// maar zonder dit bleef de pagina bij het inleggen na het opstarten hangen).
+if (map) await cdp.send('DOM.setFileInputFiles', { nodeId: q.nodeIds[1], files: [map] });
 await new Promise(r => setTimeout(r, 2000));
 console.log('software-cd erin');
 await E.ev(`[...document.querySelectorAll('button')].find(b=>b.innerText.trim()=='Power on').click()`);

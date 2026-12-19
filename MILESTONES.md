@@ -52,7 +52,7 @@ Regels: geen firmwarebytes in Git (ook geen nieuwe in commits), `3bc4553` ongemo
 - [x] Test D gebouwd (`tools/osminject.py`): Am Kellerkopf (0x599d56) met 258 m uit OSM verlengd als nieuw segment + knoop; 31 pagina's (incl. in-place 16-bit-patch in een CF=1-buur), validatie voor/na schrijven geslaagd; `work/img/test_d_kellerkopf.iso`.
 - [x] Test D2 gebouwd: OSM-serviceweg (klasse 6, 71 m) vlak bij de startpositie in `0x599d2f`; `work/img/test_d2_service.iso`.
 - [x] Test D in de emulator: het nieuwe stuk Am Kellerkopf wordt getekend, het origineel toont daar niets (zelf bediend met `tools/emu/`, 2026-12-19). Let op: na het wisselen van schijf blijft oude kaartdata in beeld, dus per image een verse sessie.
-- [ ] Test D: route over het nieuwe segment naar de nieuwe eindknoop.
+- [x] Test D: route vanaf de nieuwe eindknoop naar Aßlar (2,5 km) loopt over het ingevoegde segment (2026-12-19).
 - [ ] `tools/emu/server.mjs`: de pagina hangt (renderer reageert niet) als de kaart-DVD pas na het opstarten wordt ingelegd vanuit een nieuw profiel; uitzoeken.
 - [ ] Test D2 in de emulator: serviceweg ten noorden van de auto getekend?
 - [ ] 7 R1-uitzonderingen en 2 P5-klokuitzonderingen bekijken.
