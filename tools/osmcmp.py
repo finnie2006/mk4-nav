@@ -21,7 +21,6 @@ from page0 import Page0, load as load_page
 from walk import load as load_idx
 
 WORK = os.path.join(HERE, "..", "work")
-OVERPASS = "https://overpass-api.de/api/interpreter"
 MAXD = 8.0          # meter: maximale gemiddelde afstand voor een koppeling
 
 
@@ -87,26 +86,11 @@ def segments(u):
 
 
 def overpass(bbox, blk):
-    os.makedirs(os.path.join(WORK, "osm"), exist_ok=True)
-    path = os.path.join(WORK, "osm", f"{blk:x}_osm.json")
-    if not os.path.exists(path):
-        w, s, e, n = bbox
-        q = f'[out:json][timeout:60];way["highway"]({s},{w},{n},{e});out tags geom;'
-        import time
-        for poging in range(6):                  # Overpass geeft regelmatig 502/504/429
-            req = urllib.request.Request(OVERPASS, data=urllib.parse.urlencode({"data": q}).encode(),
-                                         headers={"User-Agent": "mk4-nav-research/0.1"})
-            try:
-                data = urllib.request.urlopen(req, timeout=120).read()
-                json.loads(data)                 # alleen geldige antwoorden cachen
-                break
-            except (urllib.error.HTTPError, urllib.error.URLError, ValueError) as e:
-                print(f"Overpass: {e}; opnieuw over {15 * (poging + 1)} s", file=sys.stderr)
-                time.sleep(15 * (poging + 1))
-        else:
-            sys.exit("Overpass niet bereikbaar")
-        open(path, "wb").write(data)
-    return json.load(open(path))["elements"]
+    """OSM-wegen in de bbox via tools/overpass.py (meerdere endpoints, lock, cache in work/osm/)."""
+    from overpass import bbox_ways, check_complete
+    ways = bbox_ways(*bbox, out="tags geom", cache=os.path.join(WORK, "osm", f"{blk:x}_osm.json"))
+    check_complete(ways, what=f"Overpass voor {blk:#x}")     # leeg of halve wegen = fout, niet stil
+    return ways
 
 
 def proj(lat0):
@@ -227,7 +211,12 @@ def main():
     w, s = lonlat(x0, y0); e, n = lonlat(x1, y1)
     print(f"tegel {blk:#x} (comp {r[2]:#x}, {r[3]} blokken), lon {w:.4f}..{e:.4f}, lat {s:.4f}..{n:.4f}")
     ways = overpass((w, s, e, n), blk)
+    from overpass import missing
+    nw, mis = missing(ways)
+    print(f"OSM: {nw} wegen; zonder naam {mis['name']} (normaal voor voet-/servicepaden), zonder geometrie {mis['geometry']}")
     match(segs, ways, proj((s + n) / 2))
+    gek = sum(1 for g in segs if g.get("osm"))
+    print(f"gekoppeld: {gek} van {len(segs)} segmenten" + ("  ** WAARSCHUWING: niets gekoppeld, OSM-velden ontbreken **" if not gek else ""))
     report(segs)
     out = os.path.join(WORK, "osm")
     geojson(os.path.join(out, f"{blk:x}_schijf.geojson"), [
