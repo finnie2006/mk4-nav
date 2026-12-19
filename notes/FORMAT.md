@@ -323,6 +323,13 @@ Twee images, in `work/img/`:
 
 Derde image, `test_a2_wetzlar.bin`: het is lastig om in de emulator naar Utrecht te navigeren (de standaardpositie ligt bij Wetzlar, 50°34′07″N 8°30′26″O). Daarom zijn in de zlib-tegel `0x599d2f` op die positie alle **102 straatnamen** vervangen door `test a test a …` (`--alle-namen`, via P4 +0x1a → P2 → naamoffset). Zlib past: 19.400 van 19.960 bytes. Rond Wetzlar zijn alle wegtegels zlib; de dichtstbijzijnde 0x01-tegel die als zlib past (`0x599d9c`) ligt 25 km zuidelijker.
 
+**Resultaat in de NavX-emulator (2026-12-19, bewezen):** `test_a2_wetzlar.iso` start normaal. De kaart bij de startpositie toont de straatnaam `TEST A TEST A TES` en een wegnummerschild `TEST`. De rest van de tegel wordt normaal getekend; route en begeleiding naar Utrecht werken. Daarmee is bewezen:
+- de MK4-software (in de emulator) accepteert een wegtegel die wij hebben aangepast en opnieuw met zlib hebben ingepakt;
+- er is geen checksum per pagina die dat tegenhoudt;
+- straatnamen én wegnummerschilden op de kaart komen uit de namen van de wegtegel (P4 +0x1a → P2).
+
+Test B in deze vorm: `test_b2_usingen.bin`. Tegel `0x599d9c` (Usingen, ~25 km zuidelijk van de start) stond op de schijf als 0x01. Hij gaat nu als zlib terug (`0x0147` → `0x0247`… zie de uitvoer van patchimg), met alle straatnamen vervangen door `test b …`.
+
 Beperkingen:
 - 0x01 pakt ongeveer twee keer zo goed in als zlib. Van de 68 0x01-tegels rond Utrecht passen er maar 4 als zlib in hun eigen blokken.
 - Groeien kan alleen door verwijzingen te herschrijven: in 0x0e, P6-buren, het rooster 0x09 en 0x03 S8.
