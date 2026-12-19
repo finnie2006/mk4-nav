@@ -42,7 +42,8 @@ Regels: geen firmwarebytes in Git (ook geen nieuwe in commits), `3bc4553` ongemo
 - [ ] Test B visueel: `TEST B` op de kaart bij Usingen zien (inzoomen bij de bestemming).
 - [x] Ordeningsregels van OpenCarin (CNI1) op onze schijf getoetst (`tools/tile0edit.py check`, 300 tegels): R1 beginknoop laagste (x, y) 139.552/139.552, R2 P5 gesorteerd 2.100/2.100, P5-cycli met de klok mee 86.059/86.059; P6-ketens zijn lijsten die op 0 eindigen (117/117).
 - [x] `tools/tile0edit.py move`: straat verschuiven met herberekende lengte, peilingen, P5-volgorde en cycli; testimage `work/img/test_c_geometrie.iso` (hans sachs strasse 80 m noord, `0x599d2f`).
-- [ ] Test C in de emulator: nieuwe ligging getekend? Route/begeleiding over de nieuwe geometrie?
+- [x] Test C in de emulator: verschoven Hans-Sachs-Straße wordt op de nieuwe plek getekend, aansluitende straten mee uitgerekt, geen crash (pixelvergelijking met test A, 2026-12-19).
+- [ ] Test C: route/begeleiding over de nieuwe geometrie (bestemming Hans-Sachs-Straße, Wetzlar) en label bij inzoomen.
 - [ ] Eén straat volledig uit OSM-coördinaten; daarna tegels laten groeien (0x0e S2, P6-twins, 0x09, 0x03 S8, kop +0x58).
 - [ ] `0x02` (zlib)-pad voor kaartpagina's lokaliseren.
 - [ ] Round-trip-test bouwen en eerste kleine patch in NavX Tools verifiëren.

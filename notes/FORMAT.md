@@ -370,9 +370,14 @@ Beperkingen:
 - Geraakt: 4 segmenten van de straat en 5 verplaatste knopen. Daardoor ook 9 aansluitende segmenten van 6 andere straten (gabriel-, rathenau-, georg-lauber- en hans-breuer-strasse, untergasse, niedergirmeser weg), die worden uitgerekt. 10 knoopcycli zijn opnieuw gelegd en P5 hoefde niet opnieuw gesorteerd.
 - De straat ligt nu ongeveer op 50,5717–50,5725° N, 8,5026–8,5078° O; het origineel ligt 80 m zuidelijker. De auto staat op 50,5686° N, 8,5072° O, dus ~330 m noordwestelijk van de auto.
 - Zlib: 19.893 van 19.960 bytes. Met `cmp` gecontroleerd: alle 19.736 verschillende bytes liggen in de pagina.
+- **Resultaat in de NavX-emulator (2026-12-19, bewezen):** het image start normaal en de kaart rond de auto wordt getekend. Twee schermafbeeldingen met dezelfde uitsnede en schaal, één van test A (originele geometrie) en één van test C, zijn pixel voor pixel vergeleken (`work/ref/test_c_diff.png`, buiten git). Het enige echte verschil is Hans-Sachs-Straße:
+  - de straat ligt ~25 schermpixels (= 80 m) noordelijker;
+  - de aansluitende dwarsstraten zijn mee uitgerekt;
+  - linksboven loopt een schuin verbindingsstuk.
+
+  Precies wat de tool berekende. Daarmee is bewezen dat de MK4-software de kaart tekent uit P5-knopen en P7-vertices (via S4 +0x00/+0x02/+0x04) en een tegel met verplaatste knopen, herberekende lengte en peilingen en opnieuw gelegde cycli zonder crash accepteert. Het label werd op deze schaal niet getoond.
 - **Nog te testen in de emulator:**
-  - wordt de straat op de nieuwe plek getekend (met het label)?
-  - zijn de aansluitende straten mee uitgerekt?
+  - het label `verschoven noord` bij inzoomen;
   - loopt een route naar `Hans-Sachs-Straße` in Wetzlar over de nieuwe ligging? Zoeken gaat via 0x0e, waar nog de oude naam staat.
 
 ## Vergelijking met OpenCarin (2026-12-19)
