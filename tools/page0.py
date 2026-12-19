@@ -1,5 +1,5 @@
-"""Parser voor paginatype 0x00 (wegtegels, sectie id 1). Werkt voor ruwe en zlib-pagina's;
-pagina's met compressie 0x01 worden (nog) niet ondersteund.
+"""Parser voor paginatype 0x00 (wegtegels, sectie id 1). Werkt voor ruwe, zlib- (0x02) en
+0x01-pagina's (die laatste via tools/dec01.py).
 
 Indeling (zie notes/FORMAT.md, "Wegtegel type 0x00"):
   0x08..0x43  15 x (u16 offset, u16 aantal) -> tabellen P0..P14
@@ -24,6 +24,9 @@ def load(c, blk, n, comp):
         return raw[:8] + zlib.decompress(raw[8:])
     if comp >> 8 == 0:
         return raw
+    if comp >> 8 == 1:
+        from dec01 import decode0
+        return bytes(decode0(raw)[0])
     raise ValueError(f"compressie {comp:#x} niet ondersteund")
 
 
