@@ -31,7 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import cpr
 from cpr import CPR
-from walk import load as load_idx
+from walk import load as load_idx, index_voor
 from tile0edit import tile_of
 
 WORK = os.path.join(HERE, "..", "work")
@@ -83,7 +83,7 @@ def tiles_in(bbox):
 
 def load_here(img, bbox, P):
     """HERE-segmenten in meters + rooster. Segment-data: (blk, s4off, deelindex)."""
-    c, idx = CPR(img), {r[0]: r for r in load_idx()}
+    c, idx = CPR(img), {r[0]: r for r in index_voor(img)}
     grid, segs, tiles = Grid(), {}, {}
     for t0 in tiles_in(bbox):
         blk = t0[0]

@@ -8,14 +8,16 @@ Uitvoer:
   work/pages.idx  : records van 12 bytes (>IHHI): blok, type, compressie, n_blokken
   stdout          : statistiek per paginatype en per sectie
 
-Gebruik: python3 tools/walk.py
+Gebruik: python3 tools/walk.py                    (origineel -> work/pages.idx)
+         python3 tools/walk.py --src work/img/x.bin  (ander image -> work/ref/pages_x.idx, zie index_voor)
 """
-import os, struct, sys, collections
-sys.path.insert(0, os.path.dirname(__file__))
-from cpr import CPR, DB_SIZE
+import argparse, os, struct, sys, collections
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import cpr
+from cpr import CPR
 
 BLK = 512
-NBLK = DB_SIZE // BLK
 CHUNK = 64 * 1024 * 1024          # 64 MiB per leesactie
 REC = struct.Struct(">IHHI")
 
@@ -30,13 +32,16 @@ def sections(c):
     return out
 
 
-def walk(c, out_path):
+def walk(c, out_path, start=0, eind=None):
+    """Loop van blok `start` tot `eind` (standaard: het eind van DB_1 in dit image)."""
+    DB_SIZE = c.db_size
+    NBLK = eind or c.n_blokken
     pages = 0
     gaps = []                      # (startblok, aantal)
     gap_start = None
-    b = 0
+    b = start
     buf_start, buf = 0, b""
-    with open(out_path, "wb") as out:
+    with open(out_path, "ab" if start else "wb") as out:
         while b < NBLK:
             off = b * BLK
             if off + 8 > buf_start + len(buf):
@@ -61,9 +66,46 @@ def walk(c, out_path):
     return pages, gaps
 
 
-def load(path="work/pages.idx"):
+def load(path=os.path.join(HERE, "..", "work", "pages.idx")):
     data = open(path, "rb").read()
     return [REC.unpack_from(data, i) for i in range(0, len(data), REC.size)]
+
+
+def index_voor(src):
+    """Pagina-index van een willekeurig image (lijst (blok, type, comp, n)).
+
+    Het origineel: work/pages.idx. Een ander image (een kopie met gepatchte of verhuisde pagina's):
+    work/ref/pages_<naam>.idx, opnieuw gemaakt als hij ontbreekt of ouder is dan het image. Snel pad:
+    elke pagina uit de originele index moet in dit image nog met dezelfde eigen pointer beginnen
+    (type en compressieveld worden uit dit image gelezen); daarna wordt vanaf het oude eind van DB_1
+    verder gelopen tot het eind van DB_1 in dit image. Klopt één kop niet, dan volgt een volledige walk."""
+    if os.path.realpath(src) == os.path.realpath(cpr.IMG):
+        return load()
+    naam = os.path.splitext(os.path.basename(os.path.realpath(src)))[0]
+    pad = os.path.join(HERE, "..", "work", "ref", f"pages_{naam}.idx")
+    if os.path.exists(pad) and os.path.getmtime(pad) >= os.path.getmtime(src):
+        return load(pad)
+    os.makedirs(os.path.dirname(pad), exist_ok=True)
+    c = CPR(src)
+    orig = load()
+    eind_orig = orig[-1][0] + orig[-1][3]
+    tmp = pad + ".tmp"
+    snel = c.n_blokken >= eind_orig
+    if snel:
+        with open(tmp, "wb") as out:
+            for b, ty, comp, n in orig:
+                ptr, ty2, comp2 = struct.unpack(">IHH", c.read(b * BLK, 8))
+                if ptr != (b << 8) | n:
+                    snel = False
+                    break
+                out.write(REC.pack(b, ty2, comp2, n))
+    if snel:
+        walk(c, tmp, start=eind_orig)
+    else:
+        print(f"{src}: kop wijkt af van de originele index, volledige walk", file=sys.stderr)
+        walk(c, tmp)
+    os.replace(tmp, pad)
+    return load(pad)
 
 
 def stats(idx, secs, gaps):
@@ -98,7 +140,14 @@ def stats(idx, secs, gaps):
 
 
 if __name__ == "__main__":
-    c = CPR()
-    os.makedirs("work", exist_ok=True)
-    pages, gaps = walk(c, "work/pages.idx")
-    stats(load(), sections(c), gaps)
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--src", default=cpr.IMG)
+    a = ap.parse_args()
+    if os.path.realpath(a.src) == os.path.realpath(cpr.IMG):
+        c = CPR()
+        os.makedirs("work", exist_ok=True)
+        pages, gaps = walk(c, "work/pages.idx")
+        stats(load(), sections(c), gaps)
+    else:
+        idx = index_voor(a.src)
+        print(f"{len(idx)} pagina's, laatste {idx[-1][0]:#x} ({idx[-1][3]} blokken)")

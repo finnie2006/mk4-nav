@@ -27,7 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import cpr
 from cpr import CPR
-from walk import load as load_idx
+from walk import load as load_idx, index_voor
 import tile0edit as T
 import tile0lay as Lm
 import patchimg, dec01
@@ -227,7 +227,7 @@ def main():
     ap.add_argument("--dry", action="store_true")
     a = ap.parse_args()
     blk, node = int(a.blk, 16), int(a.knoop, 16)
-    c, idx = CPR(a.src), {r[0]: r for r in load_idx()}
+    c, idx = CPR(a.src), {r[0]: r for r in index_voor(a.src)}
     ptr = Lm.own_ptr(idx, blk)
     t = T.tile_of(c, idx, blk)
     lay = Lm.Lay(bytes(t.u), ptr)

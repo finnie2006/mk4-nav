@@ -19,8 +19,8 @@ import argparse, os, shutil, struct, sys, zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import cpr
-from cpr import CPR, img_offset
-from walk import load as load_idx
+from cpr import CPR
+from walk import index_voor
 
 
 def unpack(c, blk, n, comp):
@@ -45,7 +45,7 @@ def main():
         sys.exit("geef --rename en/of --alle-namen")
     if os.path.abspath(a.out) == os.path.abspath(a.src):
         sys.exit("--out mag niet het bronimage zijn")
-    idx = {r[0]: r for r in load_idx()}
+    idx = {r[0]: r for r in index_voor(a.src)}
     c = CPR(a.src)
     edits = {}                                   # blok -> lijst (offset, oud, nieuw)
     pages = {}
@@ -169,7 +169,7 @@ def schrijf(src, out, nieuw, idx=None, rauw=None, quiet=False):
     wordt out verder gepatcht) en schrijft een .cue. Leest daarna elke pagina via CPR terug."""
     if os.path.abspath(out) == os.path.abspath(src):
         sys.exit("--out mag niet het bronimage zijn")
-    idx = idx or {r[0]: r for r in load_idx()}
+    idx = idx or {r[0]: r for r in index_voor(src)}
     patches = []
     for blk, u in nieuw.items():
         _, ty, comp, n = idx[blk]
@@ -194,9 +194,10 @@ def schrijf(src, out, nieuw, idx=None, rauw=None, quiet=False):
         shutil.copyfile(src, out)
     elif os.path.getsize(out) != os.path.getsize(src):
         sys.exit("--out bestaat al maar heeft een andere grootte")
+    cout = CPR(out)
     with open(out, "r+b") as f:
         for blk, n, cf, page, u2 in patches:
-            f.seek(img_offset(blk * 512))
+            f.seek(cout.img_offset(blk * 512))
             f.write(page)
     cue = os.path.splitext(out)[0] + ".cue"
     open(cue, "w").write(f'FILE "{os.path.basename(out)}" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n')
@@ -213,8 +214,9 @@ def schrijf(src, out, nieuw, idx=None, rauw=None, quiet=False):
                 import dec01
                 assert bytes(dec01.decode(raw)[0]) == u2
         # de pagina na deze moet nog op zijn plek staan
-        nxt = c2.read((blk + n) * 512, 4)
-        assert int.from_bytes(nxt, "big") >> 8 == blk + n, "volgende pagina niet gevonden"
+        if (blk + n) * 512 + 4 <= c2.db_size:
+            nxt = c2.read((blk + n) * 512, 4)
+            assert int.from_bytes(nxt, "big") >> 8 == blk + n, "volgende pagina niet gevonden"
     print(f"klaar: {out} (+ {os.path.basename(cue)}); {len(patches)} pagina('s) gecontroleerd")
 
 

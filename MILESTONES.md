@@ -67,7 +67,8 @@ Regels: geen firmwarebytes in Git (ook geen nieuwe in commits), `3bc4553` ongemo
 - [x] Test H, #42 Rentmeester (`0x582fe9`, `test_h_groesbeek.bin`): als 0x01 ingepakt (74 B rest), nacontrole in orde, getekend en gerouteerd in de emulator (2026-12-19).
 - [x] Ghidra/data: 0x09-index = cel → pointerbereik, lijsten ongesorteerd (5.781), geen sectiecontrole gevonden; tegel achteraan DB_1 lijkt mogelijk (2026-12-19).
 - [x] Verhuis-dry-run: `tools/ptrscan.py` (volledige scan, 167 s, cache) + `tools/verplaats.py`; op `0x582fe9` (image H) 508 verwijzingen in 9 soorten, nacontrole en isoinfo in orde, grenzen getest (2026-12-19).
-- [ ] Eerste testimage met verplaatste tegel (na akkoord): schrijven + DB_1/ISO-groei + `cpr.py` met dynamische groottes; emulatortest.
+- [x] Test I: tegel `0x582fe9` verhuisd naar het eind van DB_1 (`verplaats.py --out`, `cpr.py`/`walk.index_voor` met dynamische groottes); nacontroles op schijf groen; emulator: tekenen, route bij 0x68d4, zoeken (Bellevue) ok; controleproef met de oude pagina gewist ok.
+- [ ] Lokale webinterface voor kaartupdates (architectuurvoorstel eerst).
 - [x] Test F, proef #67 Dillfeld (`0x599d2f`, `test_f_dillfeld.iso`): nacontrole ok; getekend en gerouteerd vanaf het nieuwe stuk in de emulator (2026-12-19).
 - [x] Gepusht naar `origin` (publiek, GitHub) op 2026-12-19: de lokale commits vanaf de oude `16c3a24` zijn herschreven zonder de tekentabel (nu `f50811c`); `3bc4553` en de commits die al op origin stonden zijn ongewijzigd, geen force-push. De oude historie staat alleen lokaal in branch `backup-voor-opschoning` (**nooit pushen**).
 - [ ] Test D2 in de emulator: serviceweg ten noorden van de auto getekend?

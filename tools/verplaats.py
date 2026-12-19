@@ -3,7 +3,7 @@
 
   python3 tools/verplaats.py --tegel 582fe9 [--inhoud u.bin] [--blokken N] [--diepte 4] [--json rapport.json]
 
-Stappen (alles in het geheugen, er wordt niets geschreven):
+Stappen (zonder --out alles in het geheugen; met --out daarna een nieuw image + nacontrole op schijf):
  1. Opsporen: work/ref/ptrscan_<image>.bin (tools/ptrscan.py) zegt welke pagina's de oude pointer noemen;
     alleen die worden opnieuw uitgepakt en op elke byte-offset doorzocht. Daarnaast een ruwe scan van alles
     in het image buiten DB_0/DB_1 (TPD, CARINET, ...). Elke vondst wordt ingedeeld; een **onbekende** vondst
@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import cpr, dec01, patchimg, ptrscan
 from cpr import CPR
-from walk import load as load_idx
+from walk import index_voor
 
 MAXBLK = 0x60          # grootste pagina (blokken) op deze schijf, zowel op schijf als uitgepakt
 BESTAND1 = 0x400000    # eerste logische blok van DB_1
@@ -168,7 +168,7 @@ class Verhuizing:
     def __init__(self, src, diepte, krap=()):
         self.src, self.diepte, self.krap = src, diepte, set(krap)
         self.c = CPR(src)
-        self.idx = {r[0]: r for r in load_idx()}
+        self.idx = {r[0]: r for r in index_voor(src)}
         self.cache = ptrscan.laad(src)
         self.vrij = max(b + n for b, ty, comp, n in self.idx.values())    # eerste vrije blok
         self.start_vrij = self.vrij
@@ -314,9 +314,10 @@ class Verhuizing:
 
 def buiten_db(src, patronen):
     """Ruwe scan van alles in het image buiten DB_0/DB_1."""
+    c = CPR(src)
     hits = []
     with open(src, "rb") as f:
-        stukken = [(0, cpr.DB0_START), (cpr.DB0_START + cpr.DB0_SIZE, cpr.DB1_START)]
+        stukken = [(0, c.db0_start), (c.db0_start + c.db0_size, c.db1_start)]
         for a, e in stukken:
             f.seek(a)
             d = f.read(e - a)
@@ -326,42 +327,164 @@ def buiten_db(src, patronen):
     return hits
 
 
+def _isoinfo(p):
+    r = subprocess.run(["isoinfo", "-l", "-i", p], capture_output=True, text=True)
+    r2 = subprocess.run(["isoinfo", "-d", "-i", p], capture_output=True, text=True)
+    regel = next((l for l in r.stdout.splitlines() if l.rstrip().endswith("DB_1")), "")
+    vol = next((l for l in r2.stdout.splitlines() if "Volume size" in l), "")
+    return r.returncode == 0 and r2.returncode == 0, regel.strip(), vol.strip()
+
+
 def iso_plan(src, eind_blok):
-    """Nieuwe DB_1-grootte en volumegrootte; isoinfo op een kopie van de systeemsectoren."""
+    """Nieuwe DB_1-grootte (exact tot het laatste blok) en volumegrootte; isoinfo op een kopie van de
+    systeemsectoren. Stopt als DB_1 niet het laatste bestand op de schijf is."""
+    iso = cpr.iso_db(src)
+    e1, oud_db1, rec = iso["DB_1"]
+    oud_vol, pvd_vol = iso["volume"]
+    if e1 + -(-oud_db1 // 2048) != oud_vol or os.path.getsize(src) != oud_vol * 2048:
+        raise Stop(f"DB_1 is niet het laatste extent van het volume (DB_1 eindigt op sector "
+                   f"{e1 + -(-oud_db1 // 2048)}, volume {oud_vol}, image {os.path.getsize(src) // 2048})")
     db1 = (eind_blok - BESTAND1) * 512
-    db1 = -(-db1 // 2048) * 2048
-    sect = cpr.DB1_START // 2048 + db1 // 2048
+    if db1 < oud_db1:
+        raise Stop("DB_1 zou krimpen")
+    sect = e1 + -(-db1 // 2048)
     with open(src, "rb") as f:
-        kop = bytearray(f.read(600 * 2048))
-    pvd = 16 * 2048
-    assert kop[pvd + 1:pvd + 6] == b"CD001"
-    oud_vol = struct.unpack_from("<I", kop, pvd + 80)[0]
-    d = 21 * 2048
-    o, rec = 0, None
-    while kop[d + o]:
-        nl = kop[d + o + 32]
-        if kop[d + o + 33:d + o + 33 + nl] == b"DB_1":
-            rec = d + o
-        o += kop[d + o]
-    if rec is None:
-        raise Stop("directoryrecord van DB_1 niet gevonden")
-    assert struct.unpack_from("<I", kop, rec + 2)[0] * 2048 == cpr.DB1_START
-    oud_db1 = struct.unpack_from("<I", kop, rec + 10)[0]
-    struct.pack_into("<I", kop, pvd + 80, sect); struct.pack_into(">I", kop, pvd + 84, sect)
+        kop = bytearray(f.read(max(600 * 2048, rec + 2048)))
+    struct.pack_into("<I", kop, pvd_vol, sect); struct.pack_into(">I", kop, pvd_vol + 4, sect)
     struct.pack_into("<I", kop, rec + 10, db1); struct.pack_into(">I", kop, rec + 14, db1)
     with tempfile.TemporaryDirectory() as t:
         p = os.path.join(t, "kop.iso")
         open(p, "wb").write(kop)
-        r = subprocess.run(["isoinfo", "-l", "-i", p], capture_output=True, text=True)
-        r2 = subprocess.run(["isoinfo", "-d", "-i", p], capture_output=True, text=True)
-    regel = next((l for l in r.stdout.splitlines() if l.rstrip().endswith("DB_1")), "")
-    vol = next((l for l in r2.stdout.splitlines() if "Volume size" in l), "")
-    ok = r.returncode == 0 and str(db1) in regel and str(sect) in vol
+        ok, regel, vol = _isoinfo(p)
+    ok = ok and str(db1) in regel and str(sect) in vol
     return dict(db1_oud=oud_db1, db1_nieuw=db1, groei_bytes=db1 - oud_db1,
                 volume_oud=oud_vol, volume_nieuw=sect, dvd5_sectoren=DVD5, past_dvd5=sect <= DVD5,
                 dvd5_rest_mb=round((DVD5 - sect) * 2048 / 1e6, 1),
-                pvd_offset=pvd + 80, db1_record_offset=rec + 10,
-                isoinfo=dict(ok=ok, db1_regel=regel.strip(), volume=vol.strip()))
+                pvd_offset=pvd_vol, db1_record_offset=rec + 10,
+                isoinfo=dict(ok=ok, db1_regel=regel, volume=vol))
+
+
+# ------------------------------------------------------------------ echt schrijven
+def schrijven(V, src, out, plan, log=print):
+    """Kopie van src -> out; gewijzigde pagina's op hun plek, nieuwe pagina's achteraan DB_1,
+    DB_1-grootte (directoryrecord) en volumegrootte (PVD) bijgewerkt. Schrijft nooit in src."""
+    if os.path.realpath(out) == os.path.realpath(src) or os.path.realpath(out) == os.path.realpath(cpr.IMG):
+        raise Stop("--out mag niet het bronimage of het origineel zijn")
+    if os.path.exists(out):
+        raise Stop(f"{out} bestaat al; kies een nieuwe naam (er wordt nooit over een image heen geschreven)")
+    c = CPR(src)
+    nieuw = sorted(V.nieuw)
+    b = V.start_vrij
+    for nb in nieuw:                                   # aaneengesloten vanaf het oude eind
+        if nb != b:
+            raise Stop(f"nieuwe pagina's niet aaneengesloten ({nb:#x} != {b:#x})")
+        b += len(V.nieuw[nb][1]) // 512
+    if b != V.vrij or (V.start_vrij - BESTAND1) * 512 != c.db1_size:
+        raise Stop("nieuwe pagina's sluiten niet aan op het eind van DB_1")
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    tmp = out + ".deel"
+    log(f"kopieer {src} -> {out} ...")
+    shutil.copyfile(src, tmp)
+    with open(tmp, "r+b") as f:
+        for blk, (raw, cf, u) in sorted(V.gewijzigd.items()):
+            f.seek(c.img_offset(blk * 512)); f.write(raw)
+        for nb in nieuw:
+            raw = V.nieuw[nb][1]
+            f.seek(c.db1_start + (nb - BESTAND1) * 512); f.write(raw)
+        f.truncate(plan["volume_nieuw"] * 2048)
+        for o, v in ((plan["pvd_offset"], plan["volume_nieuw"]), (plan["db1_record_offset"], plan["db1_nieuw"])):
+            f.seek(o); f.write(struct.pack("<I", v) + struct.pack(">I", v))
+    os.replace(tmp, out)
+    cue = os.path.splitext(out)[0] + ".cue"
+    open(cue, "w").write(f'FILE "{os.path.basename(out)}" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n')
+    log(f"geschreven: {len(V.gewijzigd)} gewijzigde pagina's, {len(nieuw)} nieuwe pagina('s), "
+        f"volume {plan['volume_oud']} -> {plan['volume_nieuw']} sectoren")
+
+
+def controle_image(V, src, out, plan, jobs, log=print):
+    """Nacontrole op het geschreven image (alles van schijf, niets uit het geheugen behalve de verwachting)."""
+    fouten = []
+    # 1. ISO: isoinfo op het volledige image, CPR leest de nieuwe grootte
+    ok, regel, vol = _isoinfo(out)
+    if not (ok and str(plan["db1_nieuw"]) in regel and str(plan["volume_nieuw"]) in vol):
+        fouten.append(f"isoinfo: {regel!r} / {vol!r}")
+    c = CPR(out)
+    if c.db1_size != plan["db1_nieuw"] or os.path.getsize(out) != plan["volume_nieuw"] * 2048:
+        fouten.append("DB_1- of imagegrootte klopt niet")
+    # 2. byte-vergelijking van het hele image: alleen de verwachte bereiken mogen verschillen
+    cs = CPR(src)
+    verwacht = [(cs.img_offset(b * 512), cs.img_offset(b * 512) + len(raw)) for b, (raw, _, _) in V.gewijzigd.items()]
+    verwacht += [(plan["pvd_offset"], plan["pvd_offset"] + 8), (plan["db1_record_offset"], plan["db1_record_offset"] + 8),
+                 (cs.db1_start + cs.db1_size, 1 << 62)]
+    log("byte-vergelijking van het hele image ...")
+    afwijkend, n_diff = [], 0
+    with open(src, "rb") as fa, open(out, "rb") as fb:
+        pos, CH = 0, 64 << 20
+        while True:
+            a, b2 = fa.read(CH), fb.read(CH)
+            if not a:
+                break
+            if a != b2[:len(a)]:
+                for i in range(0, len(a), 2048):
+                    if a[i:i + 2048] != b2[i:i + 2048]:
+                        o = pos + i
+                        n_diff += 1
+                        if not any(x <= o + 2047 and o < y for x, y in verwacht):
+                            afwijkend.append(o)
+            pos += len(a)
+    if afwijkend:
+        fouten.append(f"onverwachte verschillen op byte-offset {[hex(x) for x in afwijkend[:5]]}")
+    # 3. elke geschreven pagina teruglezen, uitpakken en vergelijken
+    for blk, (raw, cf, u) in V.gewijzigd.items():
+        n = V.idx[blk][3]
+        r = c.read(blk * 512, n * 512)
+        if r != raw:
+            fouten.append(f"{blk:#x}: teruggelezen bytes wijken af")
+        elif uitpakken(r, cf)[8:] != u[8:]:
+            fouten.append(f"{blk:#x}: uitpakken geeft niet de verwachte inhoud")
+    for nb, (ob, raw, cf, ty) in V.nieuw.items():
+        r = c.read(nb * 512, len(raw))
+        if r != raw:
+            fouten.append(f"{nb:#x}: nieuwe pagina teruggelezen wijkt af")
+        elif uitpakken(r, cf)[8:] != V.uitgepakt[nb][8:]:
+            fouten.append(f"{nb:#x}: nieuwe pagina uitgepakt wijkt af")
+    # 4. pagina-index van het nieuwe image: origineel + nieuwe pagina's, oude pagina's onaangeroerd
+    from walk import index_voor
+    idx2 = {r[0]: r for r in index_voor(out)}
+    extra = sorted(set(idx2) - set(V.idx))
+    if extra != sorted(V.nieuw) or set(V.idx) - set(idx2):
+        fouten.append(f"index: extra {[hex(x) for x in extra]}, verwacht {[hex(x) for x in sorted(V.nieuw)]}")
+    # 5. volledige pointerscan van het nieuwe image (incrementeel t.o.v. src) en tellen op schijf
+    log("pointerscan van het nieuwe image ...")
+    ptrscan.bouw(out, jobs, basis_src=src)
+    cache = ptrscan.laad(out)
+    if any(v is None for v in cache.values()):
+        fouten.append(f"{sum(v is None for v in cache.values())} pagina's niet uit te pakken")
+    per = {}
+    for oud, nieuw_p in V.verhuisd.items():
+        ob, nb = oud >> 8, nieuw_p >> 8
+        rest = [hex(r) for r in ptrscan.wie(cache, oud) if r != ob]
+        op, np_ = struct.pack(">I", oud), struct.pack(">I", nieuw_p)
+        n_na = zelf_na = 0
+        for r in ptrscan.wie(cache, nieuw_p):
+            _, ty, cf, n = idx2[r]
+            k = len(list(alle_offsets(uitpakken(c.read(r * 512, n * 512), cf), np_)))
+            if r == nb:
+                zelf_na = k
+            else:
+                n_na += k
+        n_voor = sum(1 for r, *_ in V.lijsten[oud] if r != ob)
+        zelf_voor = sum(1 for r, *_ in V.lijsten[oud] if r == ob)
+        if rest:
+            fouten.append(f"oude pointer {oud:08x} nog in {rest[:5]}")
+        if n_na != n_voor or zelf_na != zelf_voor:
+            fouten.append(f"nieuwe pointer {nieuw_p:08x}: {n_na}+{zelf_na} eigen, verwacht {n_voor}+{zelf_voor}")
+        per[f"{oud:08x}"] = dict(nieuw=f"{nieuw_p:08x}", oud_buiten_oude_pagina=len(rest),
+                                 nieuw_verwijzingen=n_na, nieuw_eigen=zelf_na,
+                                 verwacht=f"{n_voor} + {zelf_voor} eigen")
+    return fouten, dict(isoinfo=dict(db1=regel, volume=vol), sectoren_verschillend=n_diff,
+                        onverwacht_verschillend=len(afwijkend), pagina_index=f"{len(idx2)} pagina's (+{len(extra)})",
+                        per_pointer=per)
 
 
 def main():
@@ -373,7 +496,11 @@ def main():
     ap.add_argument("--diepte", type=int, default=4)
     ap.add_argument("--json")
     ap.add_argument("--test-krap", default="", help="TEST: doe alsof verwijzers van deze types (komma, hex) niet meer passen")
+    ap.add_argument("--out", help="ECHT schrijven naar dit nieuwe image (alleen als de dry-run groen is)")
+    ap.add_argument("--jobs", type=int, default=os.cpu_count())
     a = ap.parse_args()
+    if a.out and a.test_krap:
+        sys.exit("--test-krap is alleen voor dry-runs")
     V = Verhuizing(a.src, a.diepte, [int(x, 16) for x in a.test_krap.split(",") if x])
     b = int(a.tegel, 16)
     if V.idx[b][1] != 0:
@@ -398,6 +525,12 @@ def main():
                                                    for r, (raw, cf, u) in V.gewijzigd.items()),
             vrije_blokken=f"{V.start_vrij:#x} .. {V.vrij - 1:#x} ({V.vrij - V.start_vrij} blokken)",
             nacontrole=dict(fouten=fouten, per_pointer=na), iso=iso)
+        if a.out and rapport["status"] == "OK":
+            schrijven(V, a.src, a.out, iso, log=lambda m: print(m, file=sys.stderr, flush=True))
+            f2, im = controle_image(V, a.src, a.out, iso, a.jobs, log=lambda m: print(m, file=sys.stderr, flush=True))
+            rapport.update(uitvoer=a.out, controle_image=dict(fouten=f2, **im))
+            if f2:
+                rapport["status"] = "FOUT"
     except Stop as e:
         rapport.update(status="STOP", reden=str(e), keten=V.keten)
     print(json.dumps(rapport, indent=1, ensure_ascii=False, default=str))

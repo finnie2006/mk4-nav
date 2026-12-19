@@ -660,6 +660,21 @@ Am Kellerkopf (Wetzlar-west, tegel `0x599d56`) eindigt bij HERE (Q4 2017) doodlo
   - in-place bitpatch voor 0x01-pagina's zonder encoder (0x0e/0x14–0x1e; die gaan als zlib als het past, anders STOP);
   - schrijven van het image, inclusief dynamische DB-groottes in `cpr.py`.
 
+### Test I (`work/img/test_i_verhuisd.bin`): tegel verhuisd naar het eind van DB_1 (2026-12-19, bewezen)
+- **Gereedschap:** `cpr.py` leest extent en grootte van DB_0/DB_1 per image uit de ISO-directory (`iso_db`). `walk.index_voor(src)` maakt een pagina-index per image (snel pad: originele index + koppen controleren + verder lopen voorbij het oude eind). `verplaats.py --out` schrijft het image: een kopie, de gewijzigde pagina's op hun plek, de nieuwe pagina's aaneengesloten achteraan DB_1, en de grootte van DB_1 (directoryrecord, LE+BE) en het volume (PVD) bijgewerkt. **DB_1 krijgt de exacte bytegrootte** (31 × 512); die hoeft geen veelvoud van 2048 te zijn, ook in het origineel niet.
+- **Image I** = image H + tegel `0x582fe9` (met #42) verhuisd naar `6e29171f` (31 blokken, 0x01). Er zijn 94 verwijzers opnieuw ingepakt; DB_1 is 1.548.905.472 bytes en het volume 2.282.602 sectoren.
+- **Nacontrole op schijf (bewezen):**
+  - `isoinfo -l/-d` is ok, en `isoinfo -x /DB/DB_1` levert de nieuwe grootte, met de staart `6e29171f 0000 0145`;
+  - een byte-vergelijking van het hele image laat 706 verschillende sectoren zien, allemaal verwacht;
+  - alle geschreven pagina's zijn teruggelezen en uitgepakt, en kloppen;
+  - de index telt 365.340 pagina's (+1);
+  - een volledige pointerscan van image I (incrementeel) geeft: de oude pointer 0 keer buiten de oude pagina, de nieuwe pointer 508 keer + 7 keer eigen.
+- **Emulator (bewezen):**
+  - het beeld en de route bij `0x68d4` zijn gelijk aan Test H (`work/emu/vgl_hi_x3.png`);
+  - zoeken naar Groesbeek → Bellevue (een straat in de verhuisde tegel) geeft direct een route van 0,1 km met de vlag op Bellevue;
+  - het console-log toont geen fouten of paniek, en alle DB-processen leven.
+- **Controleproef I0** (`test_i0_oudgewist.bin`, de oude pagina `0x582fe9` op nul gezet): de kaart wordt volledig getekend, dus de firmware leest de tegel van de nieuwe plek. De route is in I0 niet opnieuw doorlopen.
+
 ## Vergelijking met OpenCarin (2026-12-19)
 
 [fdemusso/OpenCarin](https://github.com/fdemusso/OpenCarin) (MIT) is een groot Engelstalig/Italiaans project voor hetzelfde CARiN-formaat (MK3/MK4, Renault CNI1, VDO). Het is gekloond in `work/opencarin` (commit `5509b30`, buiten git). Let op: die repo bevat zelf firmwarebinaries (`firmware_extracted/`, `*.asm`) en een hardcoded tekentabel (`CHARMAP` in `carin/parser/cf1/constants.py`). Daarom nemen we er **geen bestanden of blobs** uit over. Hun "DVD 21734" is onze schijf (`11-writer-design.md` noemt `High_2019_WE_SC_SL.bin`; de aantallen per type zijn gelijk).

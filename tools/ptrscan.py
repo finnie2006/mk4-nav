@@ -18,7 +18,7 @@ import argparse, array, os, struct, sys, time, zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import cpr
-from walk import load as load_idx
+from walk import index_voor
 
 MAGIC = b"PTRS1"
 _G = {}
@@ -65,7 +65,8 @@ def _werk(stuk):
     basis, cb = _G.get("basis"), _G.get("cb")
     uit = []
     for b, ty, comp, n in stuk:
-        if basis is not None and basis.get(b, 0) != 0 and c.read(b * 512, n * 512) == cb.read(b * 512, n * 512):
+        if (basis is not None and basis.get(b, 0) != 0 and (b + n) * 512 <= cb.db_size
+                and c.read(b * 512, n * 512) == cb.read(b * 512, n * 512)):
             uit.append((b, basis[b]))                  # byte-gelijk aan het basisimage: resultaat overnemen
             continue
         try:
@@ -81,7 +82,7 @@ def bouw(src, jobs, basis_src=None):
     """Volledige scan. Met basis_src: pagina's die byte-gelijk zijn aan dat (al gescande) image nemen
     het resultaat uit diens cache over; alle andere worden opnieuw uitgepakt en doorzocht."""
     import multiprocessing as mp
-    idx = load_idx()
+    idx = index_voor(src)
     _G["geldig"] = {(b << 8) | n for b, ty, comp, n in idx}
     if basis_src:
         _G["basis"] = {b: (0 if v is None else v) for b, v in laad(basis_src).items()}
@@ -151,7 +152,7 @@ def main():
             sys.exit("--basis moet een ander image zijn")
         bouw(a.src, a.jobs, a.basis)
     else:
-        idx = {r[0]: r for r in load_idx()}
+        idx = {r[0]: r for r in index_voor(a.src)}
         b = int(a.blok, 16)
         ptr = (b << 8) | idx[b][3]
         cache = laad(a.src)

@@ -26,7 +26,7 @@ import argparse, os, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from cpr import CPR
-from walk import load as load_idx
+from walk import load as load_idx, index_voor
 import tile0edit as T
 import tile0ins as TI
 import patchimg
@@ -146,7 +146,7 @@ def main():
     ap.add_argument("--dry", action="store_true")
     a = ap.parse_args()
     tegel, pag, naam = int(a.tegel, 16), int(a.pagina, 16), a.naam.encode("latin-1")
-    c, idx = CPR(a.src), {r[0]: r for r in load_idx()}
+    c, idx = CPR(a.src), {r[0]: r for r in index_voor(a.src)}
     if idx[pag][1] != 0x0e or idx[pag][2] >> 8 != 2:
         sys.exit(f"{pag:#x} is geen zlib-pagina van type 0x0e")
 

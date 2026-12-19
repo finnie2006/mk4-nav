@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import cpr
 from cpr import CPR
-from walk import load as load_idx
+from walk import index_voor
 import tile0edit as T
 import tile0lay as Lm
 import tile0ins as TI
@@ -256,7 +256,7 @@ def main():
             continue
         per_tegel[int(R[c]["tegels"][0], 16)].append(c)
 
-    cc, idx = CPR(a.src), {r[0]: r for r in load_idx()}
+    cc, idx = CPR(a.src), {r[0]: r for r in index_voor(a.src)}
     staat = TI.Staat(cc, idx)
     klaar = []                     # (blk, t, m, info, hits)
     # stap 1: elke tegel herbouwen vanuit het bronimage
